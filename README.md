@@ -29,6 +29,18 @@ Web on port 3000, worker beside it, Postgres on 5432. The web process and the wo
 
 A worker with no `WORKER_LABELS` runs workflows whose pool is blank. Set `WORKER_LABELS=acme` on a worker inside a customer's network, and set that workflow's worker pool to `acme`. `WORKER_LABELS=*` takes every pool. A step can name a pool as well. The worker that claims the run has to have every pool the workflow and its steps name, because a run stays on one worker.
 
+## Security
+
+- **Two-factor sign-in** for local accounts from Settings → Account, with 10 single-use recovery codes. Admins can require it, and can reset it for a user under Users.
+- **Sign-in policy** (Settings → Authentication): turn off local passwords for everyone, admins included. If SSO breaks, start the web process with `TINKERFLOW_BREAK_GLASS=1` to let local admins back in.
+- **Lockout and rate limits**: 10 failed sign-ins for one name in 15 minutes lock it for the rest of that window. Webhooks, form links and portals allow 60 requests a minute per link and client IP, then answer 429.
+- **API tokens** are read only, read and run, or full, can be limited to one tenant, and can expire. A token tied to a tenant only sees and starts that tenant's runs.
+- **Tenant scoping**: a user who isn't an admin and belongs to tenants only sees those tenants' runs, credentials and variables. Users in no tenant see everything, so a single-person install works as before.
+- **Approvals** can require a signed-in approver who isn't the person who started the run (Settings → Authentication).
+- **Audit log** records credential use per run, and exports as CSV or JSON.
+- **Secrets** are masked in every stored step output, not only HTTP requests. See Code steps, key rotation and secret references below.
+- Pages send a Content-Security-Policy with a per-request nonce, plus `nosniff`, a referrer policy and a permissions policy.
+
 ## Sign-in
 
 Local email and password, optional OIDC (`AUTH_OIDC_*`), and optional LDAP (`LDAP_*`, see `.env.example`). LDAP binds with the service account, finds exactly one user with the filter, then binds as that user to check the password.
