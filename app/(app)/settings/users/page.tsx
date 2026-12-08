@@ -3,6 +3,7 @@ import { Avatar } from "@/components/avatar";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Notices, Pill, Section, timeAgo } from "@/components/ui";
 import { createUser, deleteUser, resetUserPassword, setUserDisabled, setUserRole } from "@/lib/actions/admin";
+import { resetTwoFactor } from "@/lib/actions/two-factor";
 import { profileImage } from "@/lib/auth/avatar";
 import { asRole, roleDescriptions, roleLabels, roles } from "@/lib/auth/roles";
 import { requireAdminPage } from "@/lib/auth/session";
@@ -140,6 +141,15 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       </div>
                       <p className="hint">Gives SSO users a local password too.</p>
                     </form>
+                    {row.totpEnabledAt ? (
+                      <form action={resetTwoFactor} className="flex items-center justify-between gap-2 border-t border-line pt-3">
+                        <input type="hidden" name="userId" value={row.id} />
+                        <span className="hint">Two-factor is on.</span>
+                        <button type="submit" className="btn btn-sm">
+                          Reset 2FA
+                        </button>
+                      </form>
+                    ) : null}
                     {self ? (
                       <p className="hint border-t border-line pt-3">You can&apos;t disable or delete your own account.</p>
                     ) : (

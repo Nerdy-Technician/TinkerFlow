@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { ApiTokenList } from "@/components/api-token-list";
+import { TwoFactor } from "@/components/two-factor";
 import { Avatar } from "@/components/avatar";
 import { Notices, Pill, Section } from "@/components/ui";
 import { changePassword, clearAvatar, updateProfile, uploadAvatar } from "@/lib/actions/account";
@@ -18,6 +19,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <Notices error={error} notice={notice} />
+      {user.authSource === "local" && user.hasPassword ? <TwoFactor userId={user.id} email={user.email} /> : null}
       <Section
         title="Picture"
         description="Your identity provider’s picture is used when it sends one. Otherwise this upload is used, then Gravatar."

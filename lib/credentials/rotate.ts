@@ -1,10 +1,10 @@
 import { eq, isNotNull } from "drizzle-orm";
 import { recordAudit } from "../audit";
 import { getDb } from "../db/client";
-import { credentials, integrations, tenantVariables, variables } from "../db/schema";
+import { credentials, integrations, tenantVariables, users, variables } from "../db/schema";
 import { rotateRows } from "./crypto";
 
-type Counts = Record<"credentials" | "integrations" | "variables" | "tenantVariables", number>;
+type Counts = Record<"credentials" | "integrations" | "variables" | "tenantVariables" | "twoFactor", number>;
 
 // Moves every encrypted value from the old key to the new one in a single
 // transaction: either all of them move or none do.
@@ -30,11 +30,17 @@ export async function rotateAll(from: { key: string; previous?: string }, to: st
       from,
       to,
     );
+    const twoFactorRows = rotateRows(
+      (await tx.select({ id: users.id, ciphertext: users.totpSecretCiphertext }).from(users).where(isNotNull(users.totpSecretCiphertext))) as { id: string; ciphertext: string }[],
+      from,
+      to,
+    );
+    for (const row of twoFactorRows) await tx.update(users).set({ totpSecretCiphertext: row.ciphertext }).where(eq(users.id, row.id));
     for (const row of credentialRows) await tx.update(credentials).set({ secretCiphertext: row.ciphertext }).where(eq(credentials.id, row.id));
     for (const row of integrationRows) await tx.update(integrations).set({ secretCiphertext: row.ciphertext }).where(eq(integrations.id, row.id));
     for (const row of variableRows) await tx.update(variables).set({ valueCiphertext: row.ciphertext }).where(eq(variables.id, row.id));
     for (const row of tenantRows) await tx.update(tenantVariables).set({ valueCiphertext: row.ciphertext }).where(eq(tenantVariables.id, row.id));
-    return { credentials: credentialRows.length, integrations: integrationRows.length, variables: variableRows.length, tenantVariables: tenantRows.length };
+    return { credentials: credentialRows.length, integrations: integrationRows.length, variables: variableRows.length, tenantVariables: tenantRows.length, twoFactor: twoFactorRows.length };
   });
   await recordAudit("cli", "keys.rotated", "", counts);
   return counts;

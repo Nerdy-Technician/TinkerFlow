@@ -61,3 +61,8 @@ export async function requireAdminPage(): Promise<CurrentUser> {
   if (!hasRole(user.role, "admin")) redirect("/settings/account");
   return user;
 }
+
+export async function hasTwoFactor(userId: string): Promise<boolean> {
+  const [row] = await getDb().select({ enabledAt: users.totpEnabledAt }).from(users).where(eq(users.id, userId));
+  return Boolean(row?.enabledAt);
+}

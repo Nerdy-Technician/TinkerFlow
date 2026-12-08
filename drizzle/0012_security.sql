@@ -6,3 +6,6 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   window_start timestamptz NOT NULL,
   hits integer NOT NULL
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_ciphertext text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_codes jsonb NOT NULL DEFAULT '[]'::jsonb;

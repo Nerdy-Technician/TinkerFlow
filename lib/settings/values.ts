@@ -4,6 +4,9 @@ export type InstanceSettings = {
   instanceName: string;
   runRetentionDays: number;
   allowLocalSignIn: boolean;
+  blockLocalAdmins: boolean;
+  requireTwoFactor: boolean;
+  approvalsNeedSignIn: boolean;
   externalAutoCreate: boolean;
   externalDefaultRole: Role;
   allowedEmailDomains: string[];
@@ -29,6 +32,9 @@ export const defaultSettings: InstanceSettings = {
   instanceName: "TinkerFlow",
   runRetentionDays: 30,
   allowLocalSignIn: true,
+  blockLocalAdmins: false,
+  requireTwoFactor: false,
+  approvalsNeedSignIn: false,
   externalAutoCreate: true,
   externalDefaultRole: "viewer",
   allowedEmailDomains: [],
@@ -57,6 +63,9 @@ export function parseSettings(raw: unknown): InstanceSettings {
     instanceName: typeof value.instanceName === "string" && value.instanceName.trim() ? value.instanceName.trim().slice(0, 60) : defaultSettings.instanceName,
     runRetentionDays: Number.isInteger(days) && days >= 0 && days <= 3650 ? days : defaultSettings.runRetentionDays,
     allowLocalSignIn: typeof value.allowLocalSignIn === "boolean" ? value.allowLocalSignIn : defaultSettings.allowLocalSignIn,
+    blockLocalAdmins: value.blockLocalAdmins === true,
+    requireTwoFactor: value.requireTwoFactor === true,
+    approvalsNeedSignIn: value.approvalsNeedSignIn === true,
     externalAutoCreate: typeof value.externalAutoCreate === "boolean" ? value.externalAutoCreate : defaultSettings.externalAutoCreate,
     externalDefaultRole: value.externalDefaultRole === undefined ? defaultSettings.externalDefaultRole : asRole(value.externalDefaultRole),
     allowedEmailDomains: Array.isArray(value.allowedEmailDomains) ? normalizeDomains(value.allowedEmailDomains.join(",")) : [],

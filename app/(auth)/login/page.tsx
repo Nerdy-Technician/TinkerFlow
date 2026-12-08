@@ -10,6 +10,8 @@ const refusals: Record<string, string> = {
   not_invited: "There is no account for you yet. Ask an admin to add you.",
   domain: "Your email domain is not allowed on this instance.",
   locked: "Too many failed sign-ins. Try again in 15 minutes.",
+  totp_required: "Enter your email and password again, with the code from your authenticator app.",
+  totp_wrong: "That code didn't work. Use the current code from your app, or a recovery code.",
 };
 
 export default async function LoginPage({
@@ -71,6 +73,7 @@ export default async function LoginPage({
                 email: login,
                 username: login,
                 password: formData.get("password"),
+                code: formData.get("code") ?? "",
                 redirectTo: next,
               });
             }}
@@ -100,6 +103,14 @@ export default async function LoginPage({
               </label>
               <input id="password" name="password" type="password" autoComplete="current-password" required className="field !h-9" />
             </div>
+            {params.code === "totp_required" || params.code === "totp_wrong" ? (
+              <div className="grid gap-1.5">
+                <label htmlFor="code" className="label">
+                  Authentication code
+                </label>
+                <input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" required autoFocus className="field !h-9 font-mono" />
+              </div>
+            ) : null}
             {params.error ? <p className="notice notice-bad">{refusal ?? "Those sign-in details did not match."}</p> : null}
             <button className="btn btn-primary !h-9" type="submit">
               Sign in

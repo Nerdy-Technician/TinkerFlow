@@ -132,6 +132,27 @@ export default async function AuthenticationPage({ searchParams }: { searchParam
             hint="When off, only admins can use a local password. Keep one local admin as a way back in if SSO breaks."
           />
           <Toggle
+            id="block-local-admins"
+            name="blockLocalAdmins"
+            checked={settings.blockLocalAdmins}
+            label="Admins must sign in through LDAP or OIDC too"
+            hint="Local passwords stop working for everyone. If SSO breaks, start the web process with TINKERFLOW_BREAK_GLASS=1 to let local admins back in."
+          />
+          <Toggle
+            id="require-2fa"
+            name="requireTwoFactor"
+            checked={settings.requireTwoFactor}
+            label="Require two-factor for local accounts"
+            hint="Anyone signing in with a local password has to set up an authenticator app before they can use anything else."
+          />
+          <Toggle
+            id="approvals-sign-in"
+            name="approvalsNeedSignIn"
+            checked={settings.approvalsNeedSignIn}
+            label="Approvals need a signed-in approver"
+            hint="Approval links ask the approver to sign in, and the person who started a run can't approve it. When off, anyone with the link can decide."
+          />
+          <Toggle
             id="auto-create"
             name="externalAutoCreate"
             checked={settings.externalAutoCreate}

@@ -2,15 +2,17 @@ import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { SideNav } from "@/components/side-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { TwoFactor } from "@/components/two-factor";
 import { Icon } from "@/components/ui";
 import { signOut } from "@/lib/auth/config";
 import { roleLabels } from "@/lib/auth/roles";
-import { currentUser } from "@/lib/auth/session";
+import { currentUser, hasTwoFactor } from "@/lib/auth/session";
 import { getSettings } from "@/lib/settings/store";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
-  const { instanceName, setupComplete } = await getSettings();
+  const { instanceName, setupComplete, requireTwoFactor } = await getSettings();
+  const mustEnrol = requireTwoFactor && user.authSource === "local" && user.hasPassword && !(await hasTwoFactor(user.id));
 
   return (
     <div className="flex h-dvh overflow-hidden bg-bg text-ink">
@@ -53,7 +55,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </Link>
           </div>
         )}
-        {children}
+        {mustEnrol ? (
+          <div className="mx-auto w-full max-w-xl overflow-y-auto p-6">
+            <TwoFactor userId={user.id} email={user.email} required />
+          </div>
+        ) : (
+          children
+        )}
       </div>
     </div>
   );

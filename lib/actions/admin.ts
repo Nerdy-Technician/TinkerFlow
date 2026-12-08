@@ -147,11 +147,20 @@ export async function saveAuthSettings(formData: FormData) {
   if (role === "admin") back("/settings/authentication", "error", "New directory and SSO users can't start as admins. Promote them from Users.");
   const saved = await saveSettings({
     allowLocalSignIn: formData.get("allowLocalSignIn") === "on",
+    blockLocalAdmins: formData.get("blockLocalAdmins") === "on",
+    requireTwoFactor: formData.get("requireTwoFactor") === "on",
+    approvalsNeedSignIn: formData.get("approvalsNeedSignIn") === "on",
     externalAutoCreate: formData.get("externalAutoCreate") === "on",
     externalDefaultRole: role,
     allowedEmailDomains: normalizeDomains(text(formData, "allowedEmailDomains")),
   });
-  await recordAudit(actor.email, "settings.auth_updated", "", { allowLocalSignIn: saved.allowLocalSignIn, externalAutoCreate: saved.externalAutoCreate });
+  await recordAudit(actor.email, "settings.auth_updated", "", {
+    allowLocalSignIn: saved.allowLocalSignIn,
+    blockLocalAdmins: saved.blockLocalAdmins,
+    requireTwoFactor: saved.requireTwoFactor,
+    approvalsNeedSignIn: saved.approvalsNeedSignIn,
+    externalAutoCreate: saved.externalAutoCreate,
+  });
   back("/settings/authentication", "notice", "Sign-in policy saved.");
 }
 

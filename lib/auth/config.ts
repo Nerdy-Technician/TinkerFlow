@@ -10,7 +10,9 @@ import { decideExternalSignIn } from "../settings/values";
 import { authenticateLdap, ldapSettings } from "./ldap";
 import { ldaptsConnection } from "./ldap-client";
 import { clearLimit, hit, isLimited, LOGIN_LIMIT, LOGIN_WINDOW_MS } from "../security/limits";
+import { openSecret } from "../credentials/store";
 import { httpsPicture } from "./avatar";
+import { spendRecoveryCode, verifyTotp } from "./totp";
 import { isOidcConfigured, signInOrBootstrap } from "./login";
 
 class SignInRefused extends CredentialsSignin {
@@ -71,6 +73,7 @@ const providers: Provider[] = [
     credentials: {
       email: { label: "Email", type: "email" },
       password: { label: "Password", type: "password" },
+      code: { label: "Authentication code", type: "text" },
     },
     authorize: async (credentials) => {
       const email = String(credentials?.email ?? "");
@@ -102,7 +105,23 @@ const providers: Provider[] = [
       await clearLimit(`login:${login}`);
       const [row] = await db.select().from(users).where(eq(users.email, user.email));
       if (!row || row.disabledAt) throw new SignInRefused("disabled");
-      if (row.role !== "admin" && !(await getSettings()).allowLocalSignIn) throw new SignInRefused("local_off");
+      const settings = await getSettings();
+      if (row.role !== "admin" && !settings.allowLocalSignIn) throw new SignInRefused("local_off");
+      if (row.role === "admin" && settings.blockLocalAdmins && process.env.TINKERFLOW_BREAK_GLASS !== "1") throw new SignInRefused("local_off");
+      if (row.totpEnabledAt && row.totpSecretCiphertext) {
+        const code = String(credentials?.code ?? "").trim();
+        if (!code) throw new SignInRefused("totp_required");
+        const secret = openSecret(row.totpSecretCiphertext).secret ?? "";
+        if (!verifyTotp(secret, code, Date.now())) {
+          const remaining = spendRecoveryCode(row.recoveryCodes ?? [], code);
+          if (!remaining) {
+            await countFailure(login, "local");
+            throw new SignInRefused("totp_wrong");
+          }
+          await db.update(users).set({ recoveryCodes: remaining }).where(eq(users.id, row.id));
+          await recordAudit(row.email, "auth.recovery_code_used", row.email, { left: remaining.length });
+        }
+      }
       await markLogin(user.email, "local");
       return { id: user.email, email: user.email };
     },
