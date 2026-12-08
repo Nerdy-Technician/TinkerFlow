@@ -13,7 +13,7 @@ import { getDb } from "../db/client";
 import { runs, users, variables } from "../db/schema";
 import { sealSecret } from "../credentials/store";
 import { saveSettings } from "../settings/store";
-import { normalizeDomains } from "../settings/values";
+import { normalizeDomains, type InstanceSettings } from "../settings/values";
 import { sealVariable, variableNamePattern } from "../variables/store";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -140,47 +140,54 @@ export async function saveGeneralSettings(formData: FormData) {
   back("/settings/general", "notice", "Saved.");
 }
 
+// Each section of Settings → Authentication saves only its own fields.
 export async function saveAuthSettings(formData: FormData) {
   const actor = await requireRole("admin");
-  const role = text(formData, "externalDefaultRole");
-  if (!isRole(role)) back("/settings/authentication", "error", "Choose a default role.");
-  if (role === "admin") back("/settings/authentication", "error", "New directory and SSO users can't start as admins. Promote them from Users.");
-  const saved = await saveSettings({
-    allowLocalSignIn: formData.get("allowLocalSignIn") === "on",
-    blockLocalAdmins: formData.get("blockLocalAdmins") === "on",
-    requireTwoFactor: formData.get("requireTwoFactor") === "on",
-    approvalsNeedSignIn: formData.get("approvalsNeedSignIn") === "on",
-    externalAutoCreate: formData.get("externalAutoCreate") === "on",
-    externalDefaultRole: role,
-    allowedEmailDomains: normalizeDomains(text(formData, "allowedEmailDomains")),
-  });
-  await recordAudit(actor.email, "settings.auth_updated", "", {
-    allowLocalSignIn: saved.allowLocalSignIn,
-    blockLocalAdmins: saved.blockLocalAdmins,
-    requireTwoFactor: saved.requireTwoFactor,
-    approvalsNeedSignIn: saved.approvalsNeedSignIn,
-    externalAutoCreate: saved.externalAutoCreate,
-  });
-  back("/settings/authentication", "notice", "Sign-in policy saved.");
+  const section = text(formData, "section");
+  const on = (key: string) => formData.get(key) === "on";
+  let patch: Partial<InstanceSettings>;
+  if (section === "local") {
+    patch = { allowLocalSignIn: on("allowLocalSignIn"), blockLocalAdmins: on("blockLocalAdmins"), requireTwoFactor: on("requireTwoFactor") };
+  } else if (section === "newUsers") {
+    const role = text(formData, "externalDefaultRole");
+    if (!isRole(role)) back("/settings/authentication", "error", "Choose a default role.");
+    if (role === "admin") back("/settings/authentication", "error", "New directory and SSO users can't start as admins. Promote them from Users.");
+    patch = { externalAutoCreate: on("externalAutoCreate"), externalDefaultRole: role, allowedEmailDomains: normalizeDomains(text(formData, "allowedEmailDomains")) };
+  } else if (section === "approvals") {
+    patch = { approvalsNeedSignIn: on("approvalsNeedSignIn") };
+  } else {
+    back("/settings/authentication", "error", "Nothing to save.");
+  }
+  await saveSettings(patch);
+  await recordAudit(actor.email, "settings.auth_updated", section, patch as Record<string, unknown>);
+  back("/settings/authentication", "notice", "Saved.");
 }
 
 export async function saveConnectionSettings(formData: FormData) {
   const actor = await requireRole("admin");
+  const section = text(formData, "section");
   const current = await saveSettings({});
-  const oidcSecret = String(formData.get("oidcClientSecret") ?? "");
-  const ldapPassword = String(formData.get("ldapBindPassword") ?? "");
-  await saveSettings({
-    oidcIssuer: text(formData, "oidcIssuer"),
-    oidcClientId: text(formData, "oidcClientId"),
-    oidcClientSecretCiphertext: oidcSecret ? sealSecret({ secret: oidcSecret }) || current.oidcClientSecretCiphertext : current.oidcClientSecretCiphertext,
-    ldapUrl: text(formData, "ldapUrl"),
-    ldapBindDn: text(formData, "ldapBindDn"),
-    ldapBindPasswordCiphertext: ldapPassword ? sealSecret({ secret: ldapPassword }) || current.ldapBindPasswordCiphertext : current.ldapBindPasswordCiphertext,
-    ldapSearchBase: text(formData, "ldapSearchBase"),
-    ldapUserFilter: text(formData, "ldapUserFilter"),
-  });
-  await recordAudit(actor.email, "settings.connections_updated", "", { oidc: Boolean(text(formData, "oidcIssuer")), ldap: Boolean(text(formData, "ldapUrl")) });
-  back("/settings/authentication", "notice", "Saved. Restart TinkerFlow so sign-in picks up a connection that was empty in the environment.");
+  if (section === "oidc") {
+    const secret = String(formData.get("oidcClientSecret") ?? "");
+    await saveSettings({
+      oidcIssuer: text(formData, "oidcIssuer"),
+      oidcClientId: text(formData, "oidcClientId"),
+      oidcClientSecretCiphertext: secret ? sealSecret({ secret }) || current.oidcClientSecretCiphertext : current.oidcClientSecretCiphertext,
+    });
+  } else if (section === "ldap") {
+    const password = String(formData.get("ldapBindPassword") ?? "");
+    await saveSettings({
+      ldapUrl: text(formData, "ldapUrl"),
+      ldapBindDn: text(formData, "ldapBindDn"),
+      ldapBindPasswordCiphertext: password ? sealSecret({ secret: password }) || current.ldapBindPasswordCiphertext : current.ldapBindPasswordCiphertext,
+      ldapSearchBase: text(formData, "ldapSearchBase"),
+      ldapUserFilter: text(formData, "ldapUserFilter"),
+    });
+  } else {
+    back("/settings/authentication", "error", "Nothing to save.");
+  }
+  await recordAudit(actor.email, "settings.connections_updated", section, {});
+  back("/settings/authentication", "notice", `Saved. Restart TinkerFlow to start using ${section === "oidc" ? "OpenID Connect" : "LDAP"} if it wasn't on already.`);
 }
 
 export async function saveVariable(formData: FormData) {
