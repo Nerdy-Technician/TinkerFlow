@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { PageBody, PageHeader, StatusBadge, formatDuration, timeAgo } from "@/components/ui";
-import { requireUser } from "@/lib/auth/session";
+import { getScope } from "@/lib/auth/scope";
+import { currentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { workflows } from "@/lib/db/schema";
 import { listRuns, runStatuses } from "@/lib/workflows/queries";
@@ -16,13 +17,13 @@ export default async function RunsPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ status?: string; page?: string }>;
 }) {
-  await requireUser();
+  const scope = await getScope(await currentUser());
   const { id } = await params;
   const { status, page: pageParam } = await searchParams;
   const [workflow] = await getDb().select().from(workflows).where(eq(workflows.id, id));
   if (!workflow) notFound();
   const page = Math.max(0, Number(pageParam) || 0);
-  const { rows, hasMore } = await listRuns(id, status, page);
+  const { rows, hasMore } = await listRuns(id, status, page, scope);
   const href = (next: { status?: string; page?: number }) => {
     const query = new URLSearchParams();
     if (next.status) query.set("status", next.status);

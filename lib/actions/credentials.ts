@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
+import { getScope, scopeAllows } from "../auth/scope";
 import { requireRole } from "../auth/session";
 import { sealSecret, type AuthConfig } from "../credentials/store";
 import { getDb } from "../db/client";
@@ -30,6 +31,9 @@ export async function addCredential(formData: FormData) {
   const key = secretKey[authType];
   if (!key) redirect(back(integrationId, "Choose a credential type"));
   if (!secret.trim()) redirect(back(integrationId, "Enter the secret"));
+  const tenantId = String(formData.get("tenantId") ?? "") || null;
+  const scope = await getScope(actor);
+  if (!scopeAllows(scope, tenantId) || (!scope.all && !tenantId)) redirect(back(integrationId, "Choose one of your tenants for this credential"));
   const authConfig: AuthConfig & { host?: string; port?: string; from?: string; allowPrivateNetwork?: boolean } = {
     header: String(formData.get("header") ?? "") || undefined,
     username: String(formData.get("username") ?? "") || undefined,
@@ -44,7 +48,7 @@ export async function addCredential(formData: FormData) {
     authType,
     authConfig,
     secretCiphertext: sealSecret({ [key]: secret }),
-    tenantId: String(formData.get("tenantId") ?? "") || null,
+    tenantId,
   });
   await recordAudit(actor.email, "credential.created", name, { integrationId, authType });
   revalidatePath(integrationId ? `/integrations/${integrationId}` : "/integrations");
@@ -55,6 +59,9 @@ export async function deleteCredential(formData: FormData) {
   const actor = await requireRole("editor");
   const id = String(formData.get("id") ?? "");
   const integrationId = String(formData.get("integrationId") ?? "");
+  const [row] = await getDb().select({ tenantId: credentials.tenantId }).from(credentials).where(eq(credentials.id, id));
+  const scope = await getScope(actor);
+  if (!row || !scopeAllows(scope, row.tenantId) || (!scope.all && !row.tenantId)) redirect(back(integrationId || null, "That credential isn't yours to delete"));
   const [gone] = await getDb().delete(credentials).where(eq(credentials.id, id)).returning({ name: credentials.name });
   await recordAudit(actor.email, "credential.deleted", gone?.name ?? id, { id });
   redirect(`/integrations/${integrationId}`);

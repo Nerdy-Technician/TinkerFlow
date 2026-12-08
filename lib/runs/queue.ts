@@ -7,7 +7,7 @@ export async function insertRunsForWorkflow(workflowId: string, payload: { body?
   const [workflow] = await db.select().from(workflows).where(eq(workflows.id, workflowId));
   if (!workflow) return [];
   const targets = await tenantsForRun(workflow.tenantMode, workflow.tenantId, userId);
-  if (workflow.tenantMode === "each" && targets.length === 0) return [];
+  if ((workflow.tenantMode === "each" || workflow.tenantMode === "one") && targets.length === 0) return [];
   const created = [];
   const list = targets.length > 0 ? targets : [null];
   for (const tenant of list) {
@@ -26,6 +26,8 @@ async function tenantsForRun(mode: string, tenantId: string | null, userId?: str
   const db = getDb();
   if (mode === "one") {
     if (!tenantId) return [];
+    const scoped = userId ? await db.select().from(tenantMembers).where(eq(tenantMembers.userId, userId)) : [];
+    if (scoped.length > 0 && !scoped.some((row) => row.tenantId === tenantId)) return [];
     return db.select().from(tenants).where(eq(tenants.id, tenantId));
   }
   const all = await db.select().from(tenants);

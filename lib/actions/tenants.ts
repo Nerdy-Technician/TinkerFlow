@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
+import { getScope, scopeAllows } from "../auth/scope";
 import { requireRole } from "../auth/session";
 import { getDb } from "../db/client";
 import { tenantMembers, tenantVariables, tenants, users } from "../db/schema";
@@ -16,6 +17,7 @@ function slugify(name: string) {
 
 export async function createTenant(formData: FormData) {
   const actor = await requireRole("editor");
+  if (!(await getScope(actor)).all) redirect("/tenants?error=Only staff who aren't limited to tenants can add tenants");
   const name = String(formData.get("name") ?? "").trim().slice(0, 80);
   if (!name) redirect("/tenants?error=Name the tenant");
   const [tenant] = await getDb().insert(tenants).values({ name, slug: slugify(name) }).returning();
@@ -27,6 +29,7 @@ export async function saveTenantVariable(formData: FormData) {
   const actor = await requireRole("editor");
   const tenantId = String(formData.get("tenantId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
+  if (!scopeAllows(await getScope(actor), tenantId)) redirect("/tenants");
   const value = String(formData.get("value") ?? "");
   const secret = formData.get("secret") === "on";
   if (!variableNamePattern.test(name)) redirect(`/tenants/${tenantId}?error=Variable names look like client_id`);
@@ -46,6 +49,7 @@ export async function saveTenantParent(formData: FormData) {
   const actor = await requireRole("editor");
   const tenantId = String(formData.get("tenantId") ?? "");
   const parentId = String(formData.get("parentId") ?? "") || null;
+  if (!scopeAllows(await getScope(actor), tenantId)) redirect("/tenants");
   if (parentId === tenantId) redirect(`/tenants/${tenantId}?error=A tenant cannot be its own parent`);
   const db = getDb();
   const seen = new Set<string>([tenantId]);

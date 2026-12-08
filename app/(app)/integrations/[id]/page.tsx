@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditMailForm } from "@/components/mail-forms";
@@ -12,6 +12,7 @@ import { IconPicker } from "@/components/icon-picker";
 import { PageBody, PageHeader } from "@/components/ui";
 import { deleteIntegration, hideNoisyOperations, replaceSpec, setOperationHidden, testAppConnection, updateCredential, updateIntegration } from "@/lib/actions/integrations";
 import { hasRole } from "@/lib/auth/roles";
+import { getScope } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
 import { appIconSrc } from "@/lib/icons/src";
 import { openSecret, type AuthConfig } from "@/lib/credentials/store";
@@ -38,8 +39,12 @@ export default async function IntegrationPage({
   const [integration] = await db.select().from(integrations).where(eq(integrations.id, id));
   if (!integration) notFound();
   const rows = await db.select().from(operations).where(eq(operations.integrationId, id)).orderBy(asc(operations.path), asc(operations.method));
-  const extra = await db.select({ id: credentials.id, name: credentials.name, authType: credentials.authType }).from(credentials).where(eq(credentials.integrationId, id));
-  const tenantRows = await db.select({ id: tenants.id, name: tenants.name }).from(tenants);
+  const scope = await getScope(user);
+  const extra = await db
+    .select({ id: credentials.id, name: credentials.name, authType: credentials.authType })
+    .from(credentials)
+    .where(and(eq(credentials.integrationId, id), scope.all ? undefined : scope.tenantIds.length > 0 ? inArray(credentials.tenantId, scope.tenantIds) : sql`false`));
+  const tenantRows = await db.select({ id: tenants.id, name: tenants.name }).from(tenants).where(scope.all ? undefined : scope.tenantIds.length > 0 ? inArray(tenants.id, scope.tenantIds) : sql`false`);
   const config = (integration.authConfig ?? {}) as AuthConfig & {
     provider?: string;
     host?: string;

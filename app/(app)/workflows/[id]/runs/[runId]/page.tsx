@@ -4,6 +4,7 @@ import { RunWatcher } from "@/components/run-watcher";
 import { Icon, PageBody, PageHeader, StatusBadge, formatDuration } from "@/components/ui";
 import { retryFromStep, retryRun } from "@/lib/actions/workflows";
 import { hasRole } from "@/lib/auth/roles";
+import { getScope, scopeAllows } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
 import { getRun } from "@/lib/workflows/queries";
 
@@ -11,7 +12,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const user = await currentUser();
   const { id, runId } = await params;
   const found = await getRun(runId);
-  if (!found || found.run.workflowId !== id) notFound();
+  if (!found || found.run.workflowId !== id || !scopeAllows(await getScope(user), found.run.tenantId)) notFound();
   const { run, steps } = found;
   const total = run.startedAt && run.finishedAt ? run.finishedAt.getTime() - run.startedAt.getTime() : null;
   const stepTotal = Math.max(1, steps.reduce((sum, step) => sum + (step.durationMs ?? 0), 0));

@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { PageBody, PageHeader, StatusBadge, formatDuration, timeAgo } from "@/components/ui";
-import { requireUser } from "@/lib/auth/session";
+import { getScope } from "@/lib/auth/scope";
+import { currentUser } from "@/lib/auth/session";
 import { listRecentRuns, runStatuses } from "@/lib/workflows/queries";
 
 const columns = "md:grid-cols-[minmax(0,1.4fr)_6.5rem_9rem_5rem_minmax(0,1fr)]";
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
-  await requireUser();
+  const scope = await getScope(await currentUser());
   const { status, page: pageParam } = await searchParams;
   const page = Math.max(0, Number(pageParam) || 0);
-  const { rows, hasMore } = await listRecentRuns(status, page);
+  const { rows, hasMore } = await listRecentRuns(status, page, scope);
   const href = (next: { status?: string; page?: number }) => {
     const query = new URLSearchParams();
     if (next.status) query.set("status", next.status);

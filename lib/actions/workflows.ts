@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { asc, eq, inArray } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
+import { getScope, scopeAllows } from "../auth/scope";
 import { ForbiddenError, requireRole } from "../auth/session";
 import { getDb } from "../db/client";
 import { integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
@@ -372,7 +373,7 @@ export async function retryRun(workflowId: string, runId: string) {
   const actor = await requireRole("operator");
   const db = getDb();
   const [previous] = await db.select().from(runs).where(eq(runs.id, runId));
-  if (!previous || previous.workflowId !== workflowId) redirect(`/workflows/${workflowId}/runs`);
+  if (!previous || previous.workflowId !== workflowId || !scopeAllows(await getScope(actor), previous.tenantId)) redirect(`/workflows/${workflowId}/runs`);
   const [run] = await db
     .insert(runs)
     .values({ workflowId, status: "queued", tenantId: previous.tenantId, triggerPayload: previous.triggerPayload ?? { body: {} } })
@@ -386,7 +387,7 @@ export async function retryFromStep(workflowId: string, runId: string, stepKey: 
   const actor = await requireRole("operator");
   const db = getDb();
   const [previous] = await db.select().from(runs).where(eq(runs.id, runId));
-  if (!previous || previous.workflowId !== workflowId) redirect(`/workflows/${workflowId}/runs`);
+  if (!previous || previous.workflowId !== workflowId || !scopeAllows(await getScope(actor), previous.tenantId)) redirect(`/workflows/${workflowId}/runs`);
   const prior = await db.select().from(runSteps).where(eq(runSteps.runId, runId)).orderBy(asc(runSteps.position));
   const index = prior.findIndex((step) => step.stepKey === stepKey && step.status === "failed");
   if (index < 0) redirect(`/workflows/${workflowId}/runs/${runId}`);

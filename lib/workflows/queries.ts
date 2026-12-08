@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { tenantFilter, type Scope } from "../auth/scope";
 import { getDb } from "../db/client";
 import { appIconSrc } from "../icons/src";
 import { integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflows } from "../db/schema";
@@ -145,9 +146,9 @@ export async function listWorkflowSummaries(): Promise<WorkflowSummary[]> {
 
 export const runStatuses = ["queued", "running", "succeeded", "failed"] as const;
 
-export async function listRecentRuns(status: string | undefined, page: number, pageSize = 25) {
+export async function listRecentRuns(status: string | undefined, page: number, scope: Scope = { all: true }, pageSize = 25) {
   const db = getDb();
-  const filter = runStatuses.includes(status as (typeof runStatuses)[number]) ? eq(runs.status, status as string) : undefined;
+  const filter = and(runStatuses.includes(status as (typeof runStatuses)[number]) ? eq(runs.status, status as string) : undefined, tenantFilter(scope, runs.tenantId));
   const rows = await db
     .select({
       id: runs.id,
@@ -168,11 +169,13 @@ export async function listRecentRuns(status: string | undefined, page: number, p
   return { rows: rows.slice(0, pageSize), hasMore: rows.length > pageSize };
 }
 
-export async function listRuns(workflowId: string, status: string | undefined, page: number, pageSize = 25) {
+export async function listRuns(workflowId: string, status: string | undefined, page: number, scope: Scope = { all: true }, pageSize = 25) {
   const db = getDb();
-  const filter = runStatuses.includes(status as (typeof runStatuses)[number])
-    ? and(eq(runs.workflowId, workflowId), eq(runs.status, status as string))
-    : eq(runs.workflowId, workflowId);
+  const filter = and(
+    eq(runs.workflowId, workflowId),
+    runStatuses.includes(status as (typeof runStatuses)[number]) ? eq(runs.status, status as string) : undefined,
+    tenantFilter(scope, runs.tenantId),
+  );
   const rows = await db
     .select()
     .from(runs)
