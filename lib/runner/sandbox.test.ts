@@ -20,7 +20,8 @@ describe("runSandboxedJavaScript", () => {
   });
 
   it("caps memory", async () => {
-    await expect(runSandboxedJavaScript('const a=[]; while(true) a.push(new Array(1000000).fill(a.length));', {}, null)).rejects.toThrow(/out of memory/);
+    // One allocation over the 32MB cap fails at once, so this doesn't race the 1-second CPU limit.
+    await expect(runSandboxedJavaScript("const big = new ArrayBuffer(64 * 1024 * 1024); return big.byteLength", {}, null)).rejects.toThrow(/out of memory/);
   });
 
   it("turns undefined into null", async () => {
