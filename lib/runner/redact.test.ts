@@ -50,3 +50,35 @@ describe("stored step output", () => {
     expect(result.steps[0]?.error).toBe("bad ***");
   });
 });
+
+describe("credential secrets in stored output", () => {
+  it("redacts an integration's token echoed back by the API", async () => {
+    const echo = (async (_url: string, init?: RequestInit) =>
+      new Response(JSON.stringify({ saw: new Headers(init?.headers).get("authorization") }), { status: 200 })) as typeof fetch;
+    const result = await executeRun({
+      trigger: { body: {} },
+      fetch: echo,
+      resolve: async () => "93.184.216.34",
+      steps: [
+        {
+          key: "call",
+          method: "GET",
+          path: "/me",
+          inputTemplate: {},
+          integration: { id: "i", baseUrl: "https://api.example.com", allowPrivateNetwork: false, auth: { type: "bearer", token: "tok-bearer-123" } },
+        },
+      ],
+    });
+    expect(result.steps[0]?.status).toBe("succeeded");
+    expect(result.steps[0]?.json).toEqual({ saw: "Bearer ***" });
+  });
+
+  it("redacts a step's own secret, like an SSH key or AI key", async () => {
+    const result = await executeRun({
+      trigger: { body: {} },
+      fetch,
+      steps: [{ key: "code", kind: "code", method: "", path: "", inputTemplate: {}, config: { source: 'return "key-abcdef"' }, secret: { apiKey: "key-abcdef" }, integration: null }],
+    });
+    expect(result.steps[0]?.json).toBe("***");
+  });
+});

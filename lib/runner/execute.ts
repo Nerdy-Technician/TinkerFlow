@@ -127,8 +127,14 @@ type RunOptions = {
 // What a run returns is what gets stored, so every step's output, body and
 // error is redacted here. Steps inside the run still see the real values.
 export async function executeRun(options: RunOptions): Promise<RunResult> {
-  const result = await runGraph(options);
-  const secrets = (options.secretValues ?? []).filter((value) => value.length >= 3);
+  const tokens = new Map<string, string>();
+  const result = await runGraph(options, tokens);
+  // Secret variables, every credential a step was given, and any OAuth token fetched during the run.
+  const secrets = [
+    ...(options.secretValues ?? []),
+    ...options.steps.flatMap((step) => [...secretsOf(step.integration ?? null), ...Object.values(step.secret ?? {})]),
+    ...tokens.values(),
+  ].filter((value) => typeof value === "string" && value.length >= 3);
   if (secrets.length === 0) return result;
   return {
     ...result,
@@ -142,9 +148,8 @@ export async function executeRun(options: RunOptions): Promise<RunResult> {
   };
 }
 
-async function runGraph(options: RunOptions): Promise<RunResult> {
+async function runGraph(options: RunOptions, tokens: Map<string, string>): Promise<RunResult> {
   const context: TemplateContext = { trigger: options.trigger, steps: { ...(options.seed ?? {}) }, vars: options.vars ?? {} };
-  const tokens = new Map<string, string>();
   const steps: StepResult[] = [];
   const run = (step: RunStep) => attemptStep(step, context, tokens, options);
 
