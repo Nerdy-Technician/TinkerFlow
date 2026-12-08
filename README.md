@@ -17,6 +17,8 @@ Open http://localhost:3000. The worker has to be running or queued runs stay que
 
 `CREDENTIALS_KEY` is `openssl rand -base64 32`. It encrypts integration secrets. Losing it makes saved credentials unreadable.
 
+To rotate it, set `CREDENTIALS_KEY_PREVIOUS` to the old key and `CREDENTIALS_KEY` to a new one, then run `npm run keys:rotate`. It re-encrypts every credential and secret variable in one transaction. While both are set, the app reads values under either key. Remove `CREDENTIALS_KEY_PREVIOUS` once every process has restarted.
+
 ## Docker
 
 ```bash
