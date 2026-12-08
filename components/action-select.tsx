@@ -33,14 +33,15 @@ export function ActionSelect({
       if (operation.hidden && operation.id !== value) return false;
       if (!needle) return true;
       const tag = operation.tags.join(" ");
-      return `${operation.method} ${operation.path} ${operation.summary} ${operation.operationId} ${tag}`.toLowerCase().includes(needle);
+      return `${operation.method} ${operation.path} ${operation.summary} ${operation.label} ${operation.description} ${operation.operationId} ${tag}`.toLowerCase().includes(needle);
     });
     const grouped = new Map<string, OperationChoice[]>();
+    // Featured actions get their own group at the top.
     for (const operation of filtered) {
-      const name = operation.tags[0] || operation.path.split("/").filter(Boolean)[0] || "Other";
+      const name = operation.featured ? "Featured" : operation.tags[0] || operation.path.split("/").filter(Boolean)[0] || "Other";
       grouped.set(name, [...(grouped.get(name) ?? []), operation]);
     }
-    return [...grouped.entries()];
+    return [...grouped.entries()].sort(([left], [right]) => (left === "Featured" ? -1 : right === "Featured" ? 1 : 0));
   }, [appId, needle, operations, value]);
 
   return (
@@ -70,7 +71,13 @@ export function ActionSelect({
                 onClick={() => onChange(operation.id)}
               >
                 <MethodBadge method={operation.method} />
-                <span className="min-w-0 truncate font-mono">{operation.path}</span>
+                {operation.label ? (
+                  <span className="min-w-0 truncate" title={`${operation.method} ${operation.path}`}>
+                    {operation.label}
+                  </span>
+                ) : (
+                  <span className="min-w-0 truncate font-mono">{operation.path}</span>
+                )}
               </button>
             ))}
           </div>

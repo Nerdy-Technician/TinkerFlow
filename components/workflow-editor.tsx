@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { restoreWorkflowVersion, saveWorkflow } from "@/lib/actions/workflows";
 import { testStep } from "@/lib/actions/test-step";
 import { conditionOperators, type ConditionOperator } from "@/lib/runner/condition";
 import { sampleExpressions } from "@/lib/workflows/fields";
 import { renameInEdges } from "@/lib/workflows/graph";
-import { automaticStepKey, keyIsAutomatic, uniqueStepKey } from "@/lib/workflows/step-key";
+import { actionKeyBase, keyIsAutomatic, uniqueStepKey } from "@/lib/workflows/step-key";
 import { variableSuggestions } from "@/lib/workflows/inputs";
 import { stepKinds, type FormAccess, type FormField, type FormOptions, type StepKind } from "@/lib/workflows/types";
 import type { EdgeDraft, EdgeOutcome, OperationChoice, StepDraft, TriggerType, WorkflowDraft } from "@/lib/workflows/types";
@@ -179,7 +179,7 @@ export function WorkflowEditor({
   const [saving, setSaving] = useState(false);
 
   function addOperation(operation: OperationChoice) {
-    const base = operation.operationId.replace(/[^a-zA-Z0-9_]/g, "") || "action";
+    const base = actionKeyBase(operation);
     let key = base;
     let suffix = 2;
     while (steps.some((step) => step.stepKey === key)) {
@@ -217,9 +217,9 @@ export function WorkflowEditor({
     const generated =
       Boolean(step) &&
       !step?.keyManual &&
-      operations.some((operation) => keyIsAutomatic(step?.stepKey ?? "", operation.operationId));
-    if (step && next && (generated || (previous && keyIsAutomatic(step.stepKey, previous.operationId)))) {
-      const key = uniqueStepKey(automaticStepKey(next.operationId), steps.filter((_, other) => other !== index).map((item) => item.stepKey));
+      operations.some((operation) => keyIsAutomatic(step?.stepKey ?? "", actionKeyBase(operation)) || keyIsAutomatic(step?.stepKey ?? "", operation.operationId));
+    if (step && next && (generated || (previous && (keyIsAutomatic(step.stepKey, actionKeyBase(previous)) || keyIsAutomatic(step.stepKey, previous.operationId))))) {
+      const key = uniqueStepKey(actionKeyBase(next), steps.filter((_, other) => other !== index).map((item) => item.stepKey));
       patch.stepKey = key;
       if (key !== step.stepKey) setEdges((current) => renameInEdges(current, step.stepKey, key));
     }
@@ -708,7 +708,7 @@ export function WorkflowEditor({
                     <span className="truncate font-mono">{selectedOperation.path}</span>
                   </p>
                 ) : null}
-                {selectedOperation?.summary ? <p className="hint">{selectedOperation.summary}</p> : null}
+                {selectedOperation?.description || selectedOperation?.summary ? <p className="hint">{selectedOperation.description || selectedOperation.summary}</p> : null}
               </div>
               ) : selectedStep.kind === "email" || selectedStep.kind === "notify" ? (
               <RelayFields
@@ -1060,17 +1060,20 @@ function AppsPanel({ operations, onPick, onBuiltin, anchor }: { operations: Oper
               </button>
               {expanded ? (
                 <div className="ml-4 grid gap-px border-l border-line py-1 pl-1.5">
-                  {visible.map((action) => (
-                    <button
-                      key={action.id}
-                      type="button"
-                      onClick={() => onPick(action)}
-                      title={`${action.method} ${action.path}`}
-                      className="group flex min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-ember/10"
-                    >
-                      <MethodBadge method={action.method} />
-                      <span className="truncate group-hover:text-ember">{action.summary || action.path}</span>
-                    </button>
+                  {visible.some((action) => action.featured) ? <p className="eyebrow px-1.5 pt-1">Featured</p> : null}
+                  {sortFeatured(visible).map((action, position, list) => (
+                    <Fragment key={action.id}>
+                      {position > 0 && list[position - 1]?.featured && !action.featured ? <p className="eyebrow px-1.5 pt-2">All actions</p> : null}
+                      <button
+                        type="button"
+                        onClick={() => onPick(action)}
+                        title={[action.description, `${action.method} ${action.path}`].filter(Boolean).join("\n")}
+                        className="group flex min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-ember/10"
+                      >
+                        <MethodBadge method={action.method} />
+                        <span className="truncate group-hover:text-ember">{actionName(action)}</span>
+                      </button>
+                    </Fragment>
                   ))}
                 </div>
               ) : null}
@@ -1102,7 +1105,15 @@ function Legend() {
 }
 
 function matchesAction(action: OperationChoice, needle: string) {
-  return [action.method, action.path, action.operationId, action.summary].join(" ").toLowerCase().includes(needle);
+  return [action.method, action.path, action.operationId, action.summary, action.label, action.description].join(" ").toLowerCase().includes(needle);
+}
+
+function actionName(action: OperationChoice) {
+  return action.label || action.summary || action.path;
+}
+
+function sortFeatured(actions: OperationChoice[]) {
+  return [...actions.filter((action) => action.featured), ...actions.filter((action) => !action.featured)];
 }
 
 function RunList({ runs, workflowId }: { runs: RunLink[]; workflowId?: string }) {

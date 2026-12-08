@@ -113,6 +113,9 @@ export type OperationChoice = {
   method: string;
   path: string;
   summary: string;
+  label: string;
+  description: string;
+  featured: boolean;
   tags: string[];
   hidden?: boolean;
   parameters: unknown;

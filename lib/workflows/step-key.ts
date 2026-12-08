@@ -17,3 +17,14 @@ export function uniqueStepKey(base: string, taken: string[]) {
   }
   return key;
 }
+
+// A curated label makes a readable key ("Publish message" → publish_message).
+export function actionKeyBase(operation: { operationId: string; label?: string }): string {
+  const fromLabel = (operation.label ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+  if (!fromLabel) return automaticStepKey(operation.operationId);
+  return /^[0-9]/.test(fromLabel) ? `step_${fromLabel}` : fromLabel;
+}
