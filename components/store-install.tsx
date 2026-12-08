@@ -24,7 +24,7 @@ export function StoreInstall({
   canInstall,
 }: {
   slug: string;
-  kind: "published" | "hosted" | "custom";
+  kind: "published" | "hosted" | "custom" | "inline";
   hostExample: string;
   version?: { default: string; label: string };
   defaultHeader?: string;
@@ -53,7 +53,7 @@ export function StoreInstall({
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => setValues((current) => ({ ...current, [key]: event.target.checked })),
   });
   const result = state?.result;
-  const fetchesFromHost = kind !== "published";
+  const fetchesFromHost = kind === "hosted" || kind === "custom";
 
   return (
     <form
@@ -66,7 +66,7 @@ export function StoreInstall({
       <input type="hidden" name="slug" value={slug} />
       <div className="panel-head">
         <h2 className="panel-title">{kind === "custom" ? "Find and install" : "Install"}</h2>
-        <span className="font-mono text-[10.5px] text-muted">{fetchesFromHost ? "spec from your server" : "public spec"}</span>
+        <span className="font-mono text-[10.5px] text-muted">{fetchesFromHost ? "spec from your server" : kind === "inline" ? "curated pack" : "public spec"}</span>
       </div>
       <div className="grid gap-4 p-4">
         <div className="grid gap-1.5">
@@ -74,7 +74,7 @@ export function StoreInstall({
             Your server
           </label>
           <input id="store-host" name="host" required placeholder={hostExample} autoComplete="url" className="field font-mono" {...text("host")} />
-          <p className="hint">{fetchesFromHost ? "TinkerFlow reads the spec from this address, then calls the API here." : "The spec comes from the project. Actions will call this address."}</p>
+          <p className="hint">{fetchesFromHost ? "TinkerFlow reads the spec from this address, then calls the API here." : kind === "inline" ? "The pack includes its actions. They will call this address." : "The spec comes from the project. Actions will call this address."}</p>
         </div>
         {kind === "custom" ? (
           <div className="grid gap-3 sm:grid-cols-2">

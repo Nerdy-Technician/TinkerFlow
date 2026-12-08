@@ -93,6 +93,12 @@ async function tryPaths(host: string, paths: string[], input: ProbeInput): Promi
 export async function probeCatalogApp(app: CatalogApp, input: ProbeInput): Promise<ProbeResult> {
   const host = normalizeHost(input.host);
   if (app.spec.kind === "hosted") return tryPaths(host, app.spec.paths, input);
+  if (app.spec.kind === "inline") {
+    const summary = summarizeSpec(JSON.stringify(app.spec.document)) ?? undefined;
+    const reach = await checkHost(host, input);
+    const specUrl = `pack:${app.slug}`;
+    return { ok: Boolean(summary), specUrl, summary, attempts: [{ url: specUrl, outcome: summary ? "found" : "not_spec", detail: "Included with the pack." }], host: reach };
+  }
   const specUrl = publishedSpecUrl(app.spec, input.version);
   const [spec, reach] = await Promise.all([attempt(specUrl, input, false, undefined, app.spec.format), checkHost(host, input)]);
   return { ok: spec.attempt.outcome === "found", specUrl, summary: spec.summary, attempts: [spec.attempt], host: reach };

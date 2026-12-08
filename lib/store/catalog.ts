@@ -5,7 +5,15 @@ export type Category = (typeof categories)[number];
 
 export type CatalogSpec =
   | { kind: "published"; url: string; version?: { default: string; label: string }; format?: "openapi" | "proxmox-apidoc" }
-  | { kind: "hosted"; paths: string[]; specNeedsAuth?: boolean };
+  | { kind: "hosted"; paths: string[]; specNeedsAuth?: boolean }
+  // For APIs that publish no OpenAPI document, the pack carries a small one of its own.
+  | { kind: "inline"; document: Record<string, unknown> };
+
+export const audiences = ["homelab", "msp", "security"] as const;
+export type Audience = (typeof audiences)[number];
+
+// How a pack presents one of its spec's operations.
+export type PackAction = { label: string; description?: string; featured?: boolean };
 
 export type CatalogAuth = { type: AuthType; header?: string; username?: string; tokenPath?: string; hint: string };
 
@@ -21,6 +29,8 @@ export type CatalogApp = {
   hostExample: string;
   notes?: string[];
   deprecated?: string;
+  actions?: Record<string, PackAction>;
+  audience?: Audience[];
 };
 
 const dash = (slug: string) => ({ source: "dashboard" as const, slug, format: "svg" as const });

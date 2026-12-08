@@ -57,6 +57,11 @@ export default async function StoreAppPage({ params, searchParams }: { params: P
                   <p className="code break-all !py-2">{publishedSpecUrl(app.spec)}</p>
                   <p className="hint">Checked and imported by TinkerFlow. No running copy needed to read it.{app.spec.version ? " The version is part of the address." : ""}</p>
                 </div>
+              ) : app.spec.kind === "inline" ? (
+                <div className="grid gap-1.5">
+                  <Pill tone="ok">curated by TinkerFlow</Pill>
+                  <p className="hint">This app publishes no API spec, so the pack includes its own. Nothing is downloaded; TinkerFlow only checks that your server answers.</p>
+                </div>
               ) : (
                 <div className="grid gap-1.5">
                   <Pill tone="warn">served by your copy</Pill>

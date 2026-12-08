@@ -134,7 +134,34 @@ describe("catalog", () => {
     for (const app of catalog) {
       expect(app.icon.slug).toMatch(/^[a-z0-9-]+$/);
       if (app.spec.kind === "hosted") expect(app.spec.paths.every((path) => path.startsWith("/"))).toBe(true);
-      else expect(app.spec.url).toMatch(/^https:\/\//);
+      else if (app.spec.kind === "published") expect(app.spec.url).toMatch(/^https:\/\//);
     }
+  });
+});
+
+describe("inline packs", () => {
+  const pack = {
+    ...catalog[0]!,
+    slug: "lamp",
+    spec: { kind: "inline" as const, document: JSON.parse(spec) as Record<string, unknown> },
+  };
+
+  it("needs no download and checks only the host", async () => {
+    const { seen, fetchImpl } = fakeServer({ "http://lamp.lan/": { status: 200, body: "ok" } });
+    const result = await probeCatalogApp(pack, { host: "lamp.lan", allowPrivateNetwork: true, fetchImpl, resolve: lan });
+    expect(result.ok).toBe(true);
+    expect(result.specUrl).toBe("pack:lamp");
+    expect(result.summary?.title).toBe("Lamp API");
+    expect(result.host?.reachable).toBe(true);
+    expect(seen.map((item) => item.url)).toEqual(["http://lamp.lan/"]);
+  });
+
+  it("still installs when the host is down, with a warning", async () => {
+    const fetchImpl: typeof fetch = async () => {
+      throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    };
+    const result = await probeCatalogApp(pack, { host: "lamp.lan", allowPrivateNetwork: true, fetchImpl, resolve: lan });
+    expect(result.ok).toBe(true);
+    expect(result.host?.reachable).toBe(false);
   });
 });

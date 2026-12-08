@@ -11,26 +11,31 @@ export type StoreCard = {
   category: string;
   summary: string;
   iconSrc: string;
-  source: "published" | "hosted";
+  source: "published" | "hosted" | "inline";
+  audience: string[];
+  featured: number;
   installed: number;
   deprecated?: string;
 };
 
-const sources = [
+const audienceFilters = [
   { id: "all", label: "All" },
-  { id: "published", label: "Public spec" },
-  { id: "hosted", label: "From your server" },
+  { id: "homelab", label: "Homelab" },
+  { id: "msp", label: "MSP" },
+  { id: "security", label: "Security" },
 ] as const;
+
+const sourceLabels = { published: "public spec", hosted: "spec from your server", inline: "curated pack" } as const;
 
 export function AppStore({ apps, categories }: { apps: StoreCard[]; categories: string[] }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
-  const [source, setSource] = useState<(typeof sources)[number]["id"]>("all");
+  const [audience, setAudience] = useState<(typeof audienceFilters)[number]["id"]>("all");
   const needle = query.trim().toLowerCase();
   const shown = apps.filter(
     (app) =>
       (category === "all" || app.category === category) &&
-      (source === "all" || app.source === source) &&
+      (audience === "all" || app.audience.includes(audience)) &&
       (!needle || `${app.name} ${app.summary} ${app.category}`.toLowerCase().includes(needle)),
   );
   const groups = categories.filter((item) => shown.some((app) => app.category === item));
@@ -42,9 +47,9 @@ export function AppStore({ apps, categories }: { apps: StoreCard[]; categories: 
           <Icon name="search" className="pointer-events-none absolute top-2 left-2.5 h-4 w-4 text-muted" />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${apps.length} apps`} aria-label="Search the app store" className="field pl-8" />
         </div>
-        <div className="segmented" role="group" aria-label="Spec source">
-          {sources.map((item) => (
-            <button key={item.id} type="button" data-active={source === item.id} onClick={() => setSource(item.id)}>
+        <div className="segmented" role="group" aria-label="Who it's for">
+          {audienceFilters.map((item) => (
+            <button key={item.id} type="button" data-active={audience === item.id} onClick={() => setAudience(item.id)}>
               {item.label}
             </button>
           ))}
@@ -80,12 +85,15 @@ export function AppStore({ apps, categories }: { apps: StoreCard[]; categories: 
                         {app.installed > 0 ? (
                           <span className="inline-flex h-4 items-center rounded border border-ok/30 bg-ok/10 px-1 font-mono text-[9.5px] text-ok">installed{app.installed > 1 ? ` ×${app.installed}` : ""}</span>
                         ) : null}
+                        {app.featured > 0 ? (
+                          <span className="inline-flex h-4 items-center rounded border border-ember/30 bg-ember/10 px-1 font-mono text-[9.5px] text-ember">curated · {app.featured}</span>
+                        ) : null}
                         {app.deprecated ? <span className="inline-flex h-4 items-center rounded border border-line px-1 font-mono text-[9.5px] text-muted">legacy</span> : null}
                       </span>
                       <span className="mt-0.5 line-clamp-2 block text-xs text-muted">{app.summary}</span>
                       <span className="mt-1.5 flex items-center gap-1.5 font-mono text-[10.5px] text-muted">
-                        <span className={`h-1.5 w-1.5 rounded-full ${app.source === "published" ? "bg-ok" : "bg-warn"}`} />
-                        {app.source === "published" ? "public spec" : "spec from your server"}
+                        <span className={`h-1.5 w-1.5 rounded-full ${app.source === "hosted" ? "bg-warn" : "bg-ok"}`} />
+                        {sourceLabels[app.source]}
                       </span>
                     </span>
                   </Link>

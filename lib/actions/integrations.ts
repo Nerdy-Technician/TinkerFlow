@@ -1,5 +1,7 @@
 "use server";
 
+import { curateOperations, mergeCuration } from "../packs/curate";
+import { findCatalogApp } from "../store/catalog";
 import { refsAllowed } from "../auth/scope";
 import { refsNeedFullAccess } from "../secrets/refs";
 import { eq, inArray } from "drizzle-orm";
@@ -83,7 +85,12 @@ export async function replaceSpec(formData: FormData) {
         .where(eq(operations.integrationId, id))
     ).map((row) => row.operationId),
   );
-  const existing = await db.select({ id: operations.id, operationId: operations.operationId }).from(operations).where(eq(operations.integrationId, id));
+  const existing = await db
+    .select({ id: operations.id, operationId: operations.operationId, label: operations.label, description: operations.description, featured: operations.featured })
+    .from(operations)
+    .where(eq(operations.integrationId, id));
+  const curationOf = new Map(existing.map((row) => [row.id, { label: row.label, description: row.description, featured: row.featured }]));
+  const packActions = integration.catalogSlug ? findCatalogApp(integration.catalogSlug)?.actions : undefined;
   const plan = planSpecSync(
     existing.map((row) => ({ ...row, inUse: used.has(row.id) })),
     parsed.operations,
@@ -103,12 +110,13 @@ export async function replaceSpec(formData: FormData) {
           summary: operation.summary,
           parameters: operation.parameters,
           requestBodySchema: operation.requestBodySchema,
+          ...mergeCuration(curationOf.get(operationRowId) ?? { label: "", description: "", featured: false }, packActions?.[operation.operationId]),
         })
         .where(eq(operations.id, operationRowId));
     }
     if (plan.insert.length > 0) {
       await tx.insert(operations).values(
-        plan.insert.map((operation) => ({
+        curateOperations(plan.insert, packActions).map((operation) => ({
           integrationId: id,
           operationId: operation.operationId,
           method: operation.method,
@@ -117,6 +125,9 @@ export async function replaceSpec(formData: FormData) {
           parameters: operation.parameters,
           requestBodySchema: operation.requestBodySchema,
           hidden: operation.hidden === true,
+          label: operation.label,
+          description: operation.description,
+          featured: operation.featured,
         })),
       );
     }

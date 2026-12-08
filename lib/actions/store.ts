@@ -10,7 +10,7 @@ import { getDb } from "../db/client";
 import { integrations } from "../db/schema";
 import { catalogIconUrl } from "../icons/validate";
 import { createIntegrationFromSpec } from "../openapi/import";
-import { joinBaseUrl } from "../openapi/parse";
+import { joinBaseUrl, parseSpec } from "../openapi/parse";
 import { findCatalogApp, type CatalogApp } from "../store/catalog";
 import { loadRemoteSpec } from "../store/load";
 import { normalizeHost, probeCatalogApp, probeCustom, type ProbeResult } from "../store/probe";
@@ -82,11 +82,14 @@ export async function installStoreApp(formData: FormData) {
     const probe = await runProbe(form);
     if (!probe.ok || !probe.specUrl) throw new Error(probe.attempts.at(-1)?.detail ?? "TinkerFlow could not find a spec to install.");
     const hosted = !app || app.spec.kind === "hosted";
-    const parsed = await loadRemoteSpec(probe.specUrl, {
-      format: app?.spec.kind === "published" ? app.spec.format : undefined,
-      allowPrivateNetwork: hosted ? form.allowPrivateNetwork : false,
-      headers: hosted ? form.headers : undefined,
-    });
+    const parsed =
+      app?.spec.kind === "inline"
+        ? await parseSpec(JSON.stringify(app.spec.document))
+        : await loadRemoteSpec(probe.specUrl, {
+            format: app?.spec.kind === "published" ? app.spec.format : undefined,
+            allowPrivateNetwork: hosted ? form.allowPrivateNetwork : false,
+            headers: hosted ? form.headers : undefined,
+          });
     warnings = parsed.warnings;
 
     const authConfig: AuthConfig = {};
@@ -114,6 +117,7 @@ export async function installStoreApp(formData: FormData) {
       authConfig,
       catalogSlug: app?.slug ?? null,
       specSourceUrl: probe.specUrl,
+      actions: app?.actions,
     });
     credentialSaved = Boolean(secretCiphertext);
     if (secretCiphertext) await getDb().update(integrations).set({ secretCiphertext }).where(eq(integrations.id, integration.id));

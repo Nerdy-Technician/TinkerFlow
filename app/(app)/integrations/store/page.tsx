@@ -22,7 +22,7 @@ export default async function StorePage() {
       <PageHeader
         back={{ href: "/integrations", label: "Apps" }}
         title="App store"
-        description="Self-hosted apps with a known OpenAPI spec. Pick one, point it at your server, and TinkerFlow imports every action with its icon."
+        description="Packs for self-hosted apps and services. Pick one, point it at your server, and TinkerFlow imports its actions, with the important ones named and first."
         actions={
           <>
             <Link href="/integrations/store/custom" className="btn">
@@ -46,6 +46,8 @@ export default async function StorePage() {
             summary: app.summary,
             iconSrc: catalogIconUrl(app.icon.source, app.icon.slug, app.icon.format),
             source: app.spec.kind,
+            audience: app.audience ?? ["homelab"],
+            featured: Object.values(app.actions ?? {}).filter((action) => action.featured).length,
             installed: counts.get(app.slug) ?? 0,
             deprecated: app.deprecated,
           }))}

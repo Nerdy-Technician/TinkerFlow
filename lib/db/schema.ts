@@ -91,6 +91,9 @@ export const operations = pgTable("operations", {
   parameters: jsonb("parameters").notNull().default([]),
   requestBodySchema: jsonb("request_body_schema"),
   hidden: boolean("hidden").notNull().default(false),
+  label: text("label").notNull().default(""),
+  description: text("description").notNull().default(""),
+  featured: boolean("featured").notNull().default(false),
 });
 
 export const workflows = pgTable("workflows", {

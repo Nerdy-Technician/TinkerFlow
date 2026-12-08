@@ -1,6 +1,8 @@
 import type { AuthConfig } from "../credentials/store";
 import { getDb } from "../db/client";
 import { integrations, operations } from "../db/schema";
+import { curateOperations } from "../packs/curate";
+import type { PackAction } from "../store/catalog";
 import type { ParsedSpec } from "./parse";
 
 export async function createIntegrationFromSpec(input: {
@@ -14,6 +16,7 @@ export async function createIntegrationFromSpec(input: {
   authConfig?: AuthConfig;
   catalogSlug?: string | null;
   specSourceUrl?: string | null;
+  actions?: Record<string, PackAction>;
 }) {
   const db = getDb();
   return db.transaction(async (tx) => {
@@ -33,7 +36,7 @@ export async function createIntegrationFromSpec(input: {
       })
       .returning();
     if (!integration) throw new Error("Integration was not saved");
-    const rows = input.parsed.operations.map((operation) => ({
+    const rows = curateOperations(input.parsed.operations, input.actions).map((operation) => ({
       integrationId: integration.id,
       operationId: operation.operationId,
       method: operation.method,
@@ -42,6 +45,9 @@ export async function createIntegrationFromSpec(input: {
       parameters: operation.parameters,
       requestBodySchema: operation.requestBodySchema,
       hidden: operation.hidden === true,
+      label: operation.label,
+      description: operation.description,
+      featured: operation.featured,
     }));
     for (let index = 0; index < rows.length; index += 200) await tx.insert(operations).values(rows.slice(index, index + 200));
     return integration;

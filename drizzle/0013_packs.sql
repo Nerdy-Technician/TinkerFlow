@@ -1,0 +1,3 @@
+ALTER TABLE operations ADD COLUMN IF NOT EXISTS label text NOT NULL DEFAULT '';
+ALTER TABLE operations ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
+ALTER TABLE operations ADD COLUMN IF NOT EXISTS featured boolean NOT NULL DEFAULT false;
