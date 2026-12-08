@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { headers } from "next/headers";
 import Script from "next/script";
 import { themeScript } from "@/lib/theme";
 import "./globals.css";
@@ -22,11 +23,12 @@ export const metadata: Metadata = {
   icons: { icon: "/brand/icon.svg" },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" className={`${plexSans.variable} ${plexMono.variable} h-full`} suppressHydrationWarning>
       <body className="min-h-full">
-        <Script id="tinkerflow-theme" strategy="beforeInteractive">
+        <Script id="tinkerflow-theme" strategy="beforeInteractive" nonce={nonce}>
           {themeScript}
         </Script>
         {children}
