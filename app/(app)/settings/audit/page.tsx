@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { and, desc, ilike, like, type SQL } from "drizzle-orm";
+import { and, desc } from "drizzle-orm";
 import { Pill, Section, timeAgo } from "@/components/ui";
+import { auditCategories as categories, auditFilters } from "@/lib/audit-export";
 import { requireAdminPage } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { auditEvents } from "@/lib/db/schema";
 
 const pageSize = 50;
-const categories = ["auth", "user", "account", "app", "workflow", "run", "variable", "settings", "runs"] as const;
 const tones: Record<string, "muted" | "ok" | "bad" | "warn" | "ember"> = {
   auth: "ok",
   user: "ember",
@@ -18,12 +18,8 @@ const tones: Record<string, "muted" | "ok" | "bad" | "warn" | "ember"> = {
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ category?: string; actor?: string; page?: string }> }) {
   await requireAdminPage();
   const params = await searchParams;
-  const category = categories.find((item) => item === params.category);
-  const actor = (params.actor ?? "").trim();
+  const { category, actor, filters } = auditFilters(params);
   const page = Math.max(0, Number(params.page) || 0);
-  const filters: SQL[] = [];
-  if (category) filters.push(like(auditEvents.action, `${category}.%`));
-  if (actor) filters.push(ilike(auditEvents.actor, `%${actor.replace(/[%_]/g, "\\$&")}%`));
   const rows = await getDb()
     .select()
     .from(auditEvents)
@@ -39,6 +35,13 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     if (next.page) query.set("page", String(next.page));
     const text = query.toString();
     return `/settings/audit${text ? `?${text}` : ""}`;
+  };
+
+  const exportHref = (format: "csv" | "json") => {
+    const query = new URLSearchParams({ format });
+    if (category) query.set("category", category);
+    if (actor) query.set("actor", actor);
+    return `/api/audit/export?${query}`;
   };
 
   return (
@@ -61,6 +64,12 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             Filter
           </button>
         </form>
+        <a href={exportHref("csv")} className="btn btn-sm" download>
+          Export CSV
+        </a>
+        <a href={exportHref("json")} className="btn btn-sm" download>
+          Export JSON
+        </a>
       </div>
       <div className="grid grid-cols-[7rem_minmax(0,12rem)_minmax(0,11rem)_minmax(0,1fr)] gap-3 border-b border-line bg-sunken/60 px-4 py-1.5">
         <span className="eyebrow">When</span>
