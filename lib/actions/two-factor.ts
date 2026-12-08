@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
@@ -17,7 +17,8 @@ export async function startTwoFactor() {
   await getDb()
     .update(users)
     .set({ totpSecretCiphertext: sealSecret({ secret: generateSecret() }), totpEnabledAt: null, recoveryCodes: [] })
-    .where(eq(users.id, user.id));
+    // Setup can't replace a secret that's already on: turning it off needs a current code.
+    .where(and(eq(users.id, user.id), isNull(users.totpEnabledAt)));
   revalidatePath("/", "layout");
 }
 
