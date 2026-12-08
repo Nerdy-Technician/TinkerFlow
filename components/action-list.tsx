@@ -110,7 +110,8 @@ function ActionDetail({ action, integrationId, canEdit }: { action: ActionRow | 
     <aside className="grid content-start gap-3 p-4">
       <div>
         <p className="eyebrow">{group}</p>
-        <h3 className="mt-1 text-sm font-semibold">{action.summary || action.operationId}</h3>
+        <h3 className="mt-1 text-sm font-semibold">{action.label || action.summary || action.operationId}</h3>
+        {action.description ? <p className="mt-1 text-[13px] text-muted">{action.description}</p> : null}
       </div>
       <p className="flex items-center gap-2">
         <MethodBadge method={action.method} />

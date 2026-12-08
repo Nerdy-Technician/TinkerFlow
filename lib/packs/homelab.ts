@@ -27,7 +27,9 @@ function inlineSpec(title: string, scheme: Record<string, unknown>, ops: Op[]): 
 
 const path = (name: string, description?: string): Param => ({ name, in: "path", required: true, description, schema: { type: "string" } });
 const query = (name: string, description?: string): Param => ({ name, in: "query", description, schema: { type: "string" } });
-const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
+// OpenAPI 3.0 rejects an empty required list, so it's left out when nothing is required.
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}) });
+const header = (name: string, description?: string): Param => ({ name, in: "header", description, schema: { type: "string" } });
 
 const homeAssistant: CatalogApp = {
   slug: "home-assistant",
@@ -122,7 +124,7 @@ const ntfy: CatalogApp = {
         path: "/{topic}",
         operationId: "publish_text",
         summary: "Publish plain text to a topic",
-        parameters: [path("topic"), { name: "X-Title", in: "header" }, { name: "X-Priority", in: "header" }, { name: "X-Tags", in: "header" }],
+        parameters: [path("topic"), header("X-Title"), header("X-Priority", "1 to 5"), header("X-Tags", "Comma-separated")],
         body: { type: "string" },
         bodyType: "text/plain",
       },

@@ -23,4 +23,12 @@ describe("every pack", () => {
       }
     }
   });
+
+  it("ships inline specs that validate cleanly", async () => {
+    for (const app of catalog.filter((item) => item.spec.kind === "inline")) {
+      if (app.spec.kind !== "inline") continue;
+      const parsed = await parseSpec(JSON.stringify(app.spec.document));
+      expect(parsed.warnings, app.slug).toEqual([]);
+    }
+  });
 });
