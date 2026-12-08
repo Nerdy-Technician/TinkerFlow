@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchNodes, orderNodes, pythonSandbox, runJavaScript, runPython, transformStep } from "./builtin";
+import { branchNodes, orderNodes, pythonProgram, pythonSandbox, runJavaScript, runPython, transformStep } from "./builtin";
 
 describe("transform steps", () => {
   const context = { steps: { list: { json: [{ id: 1, ok: true }, { id: 2, ok: false }] } }, item: undefined };
@@ -50,5 +50,16 @@ describe("python sandbox", () => {
     await expect(runPython("result=1", {}, null, {})).rejects.toThrow(
       "Python steps are off. Set PYTHON_SANDBOX_UID on the worker to run them as an unprivileged user.",
     );
+  });
+});
+
+describe("python program", () => {
+  it("caps memory, CPU and processes before the step's code runs", () => {
+    const program = pythonProgram("result = 1");
+    const limits = program.indexOf("resource.setrlimit(resource.RLIMIT_AS");
+    expect(limits).toBeGreaterThan(-1);
+    expect(program).toContain("resource.RLIMIT_CPU");
+    expect(program).toContain("resource.RLIMIT_NPROC");
+    expect(program.indexOf("result = 1")).toBeGreaterThan(limits);
   });
 });

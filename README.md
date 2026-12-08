@@ -53,7 +53,7 @@ Steps sit on a canvas and are joined by links. A link fires when its source step
 
 JavaScript Code steps run in QuickJS compiled to WebAssembly, with 1 second of CPU and 32MB of memory. Only JSON goes in and out, so the code can't reach the worker, its environment or the network.
 
-Python Code steps run `python3` as the user in `PYTHON_SANDBOX_UID` (and `PYTHON_SANDBOX_GID`), so they can't read the worker's secrets. The worker has to run as root to switch users. Docker Compose sets `65534` (nobody). With it unset, Python steps are off.
+Python Code steps are off unless `PYTHON_SANDBOX_UID` is set. They then run `python3` as that user (and `PYTHON_SANDBOX_GID`), so they can't read the worker's environment, with 256MB of memory, 5 seconds of CPU, and no new processes or files. The worker has to run as root to switch users; `65534` (nobody) works. Python still has the worker's network, so it can reach anything the worker can: your database, a `bw serve` on localhost, other services on the LAN. Only turn it on where every editor is trusted that far, or run the worker in its own network namespace.
 
 ## Secrets from Vault, Infisical or Bitwarden
 

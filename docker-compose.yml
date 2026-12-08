@@ -48,7 +48,8 @@ services:
       DATABASE_URL: postgres://tinkerflow:tinkerflow@postgres:5432/tinkerflow
       CREDENTIALS_KEY: ${CREDENTIALS_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
       WORKER_LABELS: ${WORKER_LABELS:-}
-      PYTHON_SANDBOX_UID: ${PYTHON_SANDBOX_UID:-65534}
+      # Python Code steps are off unless set. See "Code steps" in the README before turning them on.
+      PYTHON_SANDBOX_UID: ${PYTHON_SANDBOX_UID:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

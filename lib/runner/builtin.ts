@@ -98,13 +98,30 @@ export function pythonSandbox(env: Env): { uid: number; gid: number } | null {
   return { uid, gid };
 }
 
+// Hard limits are set before the step's code runs, and an unprivileged user can't raise them again.
+export function pythonProgram(source: string): string {
+  return [
+    "import json,sys,resource",
+    "resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))",
+    "resource.setrlimit(resource.RLIMIT_CPU, (5, 5))",
+    "resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))",
+    "resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))",
+    "data=json.load(sys.stdin)",
+    'input=data.get("input")',
+    'item=data.get("item")',
+    "result=None",
+    source,
+    "print(json.dumps(result))",
+  ].join("\n");
+}
+
 // Python runs as a separate unprivileged user so it can't read the worker's
 // environment through /proc or its files. Without that user it does not run.
 export function runPython(source: string, input: unknown, item: unknown, env: Env = process.env): Promise<unknown> {
   if (source.length > MAX_CODE) return Promise.reject(new Error("Code is longer than 16KB."));
   const sandbox = pythonSandbox(env);
   if (!sandbox) return Promise.reject(new Error("Python steps are off. Set PYTHON_SANDBOX_UID on the worker to run them as an unprivileged user."));
-  const program = `import json,sys\ndata=json.load(sys.stdin)\ninput=data.get("input")\nitem=data.get("item")\nresult=None\n${source}\nprint(json.dumps(result))`;
+  const program = pythonProgram(source);
   return new Promise((resolve, reject) => {
     const child = spawn("python3", ["-I", "-c", program], { env: { PATH: "/usr/local/bin:/usr/bin:/bin" } as unknown as NodeJS.ProcessEnv, timeout: 5000, uid: sandbox.uid, gid: sandbox.gid, cwd: "/tmp" });
     let stdout = "";
