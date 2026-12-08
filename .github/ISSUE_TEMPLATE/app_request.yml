@@ -1,0 +1,46 @@
+name: App or pack request
+description: Ask for an app to be added to the app store, or for a curated pack.
+title: "[App]: "
+labels: ["pack"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Nerdy-Technician/TinkerFlow/master/public/brand/wordmark-white.svg">
+          <img src="https://raw.githubusercontent.com/Nerdy-Technician/TinkerFlow/master/public/brand/wordmark.svg" alt="TinkerFlow" height="40">
+        </picture>
+
+        Any app with an OpenAPI or Swagger spec already works through **Integrations → Add a spec**. See the [list of integrated apps](https://nerdy-technician.github.io/TinkerFlow/guide/apps) and [OpenAPI import](https://nerdy-technician.github.io/TinkerFlow/guide/openapi).
+  - type: input
+    id: app
+    attributes:
+      label: App
+      placeholder: Uptime Kuma
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Website or repository
+    validations:
+      required: true
+  - type: input
+    id: spec
+    attributes:
+      label: API docs or spec URL
+      description: Where the OpenAPI spec or API docs are, if you know. Leave empty if it has no spec.
+  - type: textarea
+    id: actions
+    attributes:
+      label: What would you automate with it?
+      description: The actions or triggers you'd use most. These become the pack's featured actions.
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can test it against my own instance
+        - label: I'd like to write the pack myself (see CONTRIBUTING.md)

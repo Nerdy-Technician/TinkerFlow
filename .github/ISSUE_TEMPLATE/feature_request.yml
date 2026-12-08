@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest something TinkerFlow should do.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Nerdy-Technician/TinkerFlow/master/public/brand/wordmark-white.svg">
+          <img src="https://raw.githubusercontent.com/Nerdy-Technician/TinkerFlow/master/public/brand/wordmark.svg" alt="TinkerFlow" height="40">
+        </picture>
+
+        Check the [roadmap](https://nerdy-technician.github.io/TinkerFlow/roadmap) and the [issues labelled roadmap](https://github.com/Nerdy-Technician/TinkerFlow/issues?q=label%3Aroadmap) first. If it's already there, a 👍 on that issue helps decide what comes next.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The job you want to get done, and what gets in the way today.
+      placeholder: When a backup fails in Proxmox I want a ticket opened for the right customer, but…
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who is it for?
+      multiple: true
+      options:
+        - Homelab
+        - MSP
+        - Security team
+        - Everyone
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds or other tools
+      description: How you do it now, or how another tool does it.

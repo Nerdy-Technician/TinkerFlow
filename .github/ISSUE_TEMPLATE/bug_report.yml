@@ -1,0 +1,79 @@
+name: Bug report
+description: Something in TinkerFlow doesn't work the way it should.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Nerdy-Technician/TinkerFlow/master/public/brand/wordmark-white.svg">
+          <img src="https://raw.githubusercontent.com/Nerdy-Technician/TinkerFlow/master/public/brand/wordmark.svg" alt="TinkerFlow" height="40">
+        </picture>
+
+        Thanks for reporting a bug. TinkerFlow is in early development, so reports like this help a lot.
+
+        **Found a security problem?** Don't open an issue. Follow [SECURITY.md](https://github.com/Nerdy-Technician/TinkerFlow/blob/master/SECURITY.md) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: I ran the "Restart Sonarr" workflow and the HTTP step failed with…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Integrations → App store
+        2. Install …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The image tag or release you run, for example v1.0.0-Beta, or a commit if you built it yourself.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - docker-compose with the published image
+        - docker-compose, built from source
+        - npm run dev
+        - Other (say below)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Workflow editor
+        - Runs and the worker
+        - Integrations and the app store
+        - Triggers (webhook, schedule, form, email…)
+        - Forms and portals
+        - Sign-in, users and two-factor
+        - Credentials and secrets
+        - Tenants
+        - Docs
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error messages
+      description: From the run, the browser console, or `docker compose logs web worker`. Remove any keys, tokens or passwords first.
+      render: shell
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, the workflow's JSON export (with secrets removed), browser, OS…
