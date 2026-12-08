@@ -13,6 +13,7 @@ import { createIntegrationFromSpec } from "../openapi/import";
 import { joinBaseUrl, parseSpec } from "../openapi/parse";
 import { findCatalogApp, type CatalogApp } from "../store/catalog";
 import { loadRemoteSpec } from "../store/load";
+import { installNotice } from "../store/notice";
 import { normalizeHost, probeCatalogApp, probeCustom, type ProbeResult } from "../store/probe";
 
 export type ProbeState = { result?: ProbeResult; error?: string; checkedAt?: number } | null;
@@ -76,10 +77,12 @@ export async function installStoreApp(formData: FormData) {
   let integrationId: string;
   let warnings: string[] = [];
   let credentialSaved = false;
+  let host: { reachable: boolean; detail: string } | undefined;
   try {
     const form = readForm(formData);
     const app = form.app;
     const probe = await runProbe(form);
+    host = probe.host;
     if (!probe.ok || !probe.specUrl) throw new Error(probe.attempts.at(-1)?.detail ?? "TinkerFlow could not find a spec to install.");
     const hosted = !app || app.spec.kind === "hosted";
     const parsed =
@@ -128,6 +131,6 @@ export async function installStoreApp(formData: FormData) {
     redirect(`${back}?error=${encodeURIComponent(error instanceof Error ? error.message : "Install failed.")}`);
   }
   revalidatePath("/integrations");
-  const notice = ["Installed.", ...warnings, credentialSaved ? "The credential is saved." : "Add the credential below to start calling it."].join(" ");
+  const notice = installNotice({ warnings, credentialSaved, host });
   redirect(`/integrations/${integrationId}?notice=${encodeURIComponent(notice)}`);
 }
