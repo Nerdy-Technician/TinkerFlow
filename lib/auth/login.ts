@@ -6,9 +6,7 @@ export type LocalUser = {
 };
 
 export type UserStore = {
-  countUsers: () => Promise<number>;
   findByEmail: (email: string) => Promise<LocalUser | null>;
-  createUser: (user: LocalUser) => Promise<LocalUser>;
 };
 
 export async function hashPassword(password: string): Promise<string> {
@@ -23,19 +21,11 @@ export async function verifyPassword(password: string, passwordHash: string): Pr
   }
 }
 
-export async function signInOrBootstrap(
-  input: { email: string; password: string },
-  store: UserStore,
-): Promise<{ email: string } | null> {
-  const email = input.email.trim().toLowerCase();
-  const existing = await store.findByEmail(email);
-  if (existing) {
-    const matches = await verifyPassword(input.password, existing.passwordHash);
-    return matches ? { email: existing.email } : null;
-  }
-  if ((await store.countUsers()) > 0) return null;
-  const created = await store.createUser({ email, passwordHash: await hashPassword(input.password) });
-  return { email: created.email };
+// Only signs in existing accounts. The first admin is created by the first-run wizard.
+export async function signInLocal(input: { email: string; password: string }, store: UserStore): Promise<{ email: string } | null> {
+  const existing = await store.findByEmail(input.email.trim().toLowerCase());
+  if (!existing) return null;
+  return (await verifyPassword(input.password, existing.passwordHash)) ? { email: existing.email } : null;
 }
 
 export function isOidcConfigured(env: {

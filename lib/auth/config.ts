@@ -14,7 +14,7 @@ import { LockedError, withLockout, type Limiter } from "./lockout";
 import { openSecret } from "../credentials/store";
 import { httpsPicture } from "./avatar";
 import { spendRecoveryCode, verifyTotp } from "./totp";
-import { isOidcConfigured, signInOrBootstrap } from "./login";
+import { isOidcConfigured, signInLocal } from "./login";
 
 class SignInRefused extends CredentialsSignin {
   constructor(code: string) {
@@ -92,19 +92,13 @@ const providers: Provider[] = [
       const login = email.trim().toLowerCase();
       return guarded(login, "local", async () => {
         const db = getDb();
-        const user = await signInOrBootstrap(
+        const user = await signInLocal(
           { email, password },
           {
-            countUsers,
             findByEmail: async (lookup) => {
               const [row] = await db.select().from(users).where(eq(users.email, lookup));
               if (!row?.passwordHash) return null;
               return { email: row.email, passwordHash: row.passwordHash };
-            },
-            createUser: async (created) => {
-              await db.insert(users).values({ email: created.email, passwordHash: created.passwordHash, role: "admin", authSource: "local" });
-              await recordAudit(created.email, "user.created", created.email, { source: "bootstrap", role: "admin" });
-              return created;
             },
           },
         );
