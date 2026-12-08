@@ -33,7 +33,7 @@ A worker with no `WORKER_LABELS` runs workflows whose pool is blank. Set `WORKER
 
 - **Two-factor sign-in** for local accounts from Settings → Account, with 10 single-use recovery codes. Admins can require it, and can reset it for a user under Users.
 - **Sign-in policy** (Settings → Authentication): turn off local passwords for everyone, admins included. If SSO breaks, start the web process with `TINKERFLOW_BREAK_GLASS=1` to let local admins back in.
-- **Lockout and rate limits**: 10 failed sign-ins for one name in 15 minutes lock it for the rest of that window. Webhooks, form links and portals allow 60 requests a minute per link and client IP, then answer 429.
+- **Lockout and rate limits**: 10 failed sign-ins for one name in 15 minutes lock it for the rest of that window. Webhooks, form links and portals allow 60 requests a minute per link and client IP, then answer 429. The client IP is read from `X-Forwarded-For` as written by your reverse proxy: set `TRUST_PROXY_HOPS` to the number of proxies in front of TinkerFlow (default 1).
 - **API tokens** are read only, read and run, or full, can be limited to one tenant, and can expire. A token tied to a tenant only sees and starts that tenant's runs.
 - **Tenant scoping**: a user who isn't an admin and belongs to tenants only sees those tenants' runs, credentials and variables. Users in no tenant see everything, so a single-person install works as before.
 - **Approvals** can require a signed-in approver who isn't the person who started the run (Settings → Authentication).

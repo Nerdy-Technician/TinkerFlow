@@ -13,9 +13,16 @@ export function decideWindow(row: Window | null, now: Date, windowMs: number, li
   return { allowed: false, next, retryAfterSec: Math.ceil((row.windowStart.getTime() + windowMs - now.getTime()) / 1000) };
 }
 
-export function clientIp(headers: Headers): string {
-  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || headers.get("x-real-ip")?.trim() || "unknown";
+// A client can write anything into X-Forwarded-For, so only the entries added by
+// proxies we trust count. With one reverse proxy (the default), that's the last entry.
+export function clientIp(headers: Headers, trustedHops = Number(process.env.TRUST_PROXY_HOPS ?? 1)): string {
+  if (!Number.isInteger(trustedHops) || trustedHops <= 0) return "unknown";
+  const chain = (headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (chain.length >= trustedHops) return chain[chain.length - trustedHops]!;
+  return headers.get("x-real-ip")?.trim() || "unknown";
 }
 
 // Counts one hit atomically, in Postgres so every web process shares the count.
