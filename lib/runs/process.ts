@@ -17,6 +17,8 @@ import { resolvePublicUrl } from "../settings/public-url";
 import { deleteRecord, readRecord, writeRecord } from "../data/records";
 import { parseWorkerLabels } from "./pools";
 import { loadRunVariables } from "../variables/store";
+import { recordAudit } from "../audit";
+import { credentialUses } from "./credential-uses";
 import { overlayTenantVariables } from "../variables/tenant";
 import { sendGelf } from "./gelf";
 import { sendFailureChannel } from "./notify";
@@ -149,6 +151,16 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
   const seed = (runRow?.seed ?? undefined) as Record<string, { json: unknown }> | undefined;
   if (rows.some((row) => (row.kind ?? "action") === "action" && !row.baseUrl)) {
     return { status: "failed", error: "An integration is missing its base URL", steps: [] };
+  }
+  if (runId) {
+    const uses = credentialUses(
+      rows.map((row) => {
+        const credential = row.credentialId ? credentialById.get(row.credentialId) : tenantCredentialRows.find((item) => item.integrationId === row.integrationId);
+        const fallback = !credential && row.secretCiphertext && row.integrationId ? `integration:${row.integrationId}` : null;
+        return { key: row.stepKey, credentialId: credential?.id ?? fallback };
+      }),
+    );
+    for (const use of uses) await recordAudit("worker", "credential.used", use.credentialId, { runId, stepKey: use.stepKey });
   }
   return executeRun({
     trigger,
