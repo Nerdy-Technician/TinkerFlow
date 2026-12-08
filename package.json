@@ -10,7 +10,10 @@
     "test": "vitest run",
     "worker": "tsx worker/index.ts",
     "db:migrate": "tsx scripts/migrate.ts",
-    "keys:rotate": "tsx scripts/rotate-keys.ts"
+    "keys:rotate": "tsx scripts/rotate-keys.ts",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",
@@ -43,6 +46,7 @@
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vite": "^8.4.1",
+    "vitepress": "^1.6.4",
     "vitest": "^5.1.2"
   },
   "engines": {

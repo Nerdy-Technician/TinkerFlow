@@ -1,128 +1,120 @@
-# TinkerFlow
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/wordmark-white.svg">
+    <img src="public/brand/wordmark.svg" alt="TinkerFlow" height="64">
+  </picture>
+</p>
 
-Self-hosted automation for homelabs and MSPs. Point it at any app with an OpenAPI or Swagger spec and every operation becomes a step you can wire into workflows, run on a schedule, start from a webhook or a form, and run inside a customer's network.
+<p align="center">
+  <strong>Self-hosted workflow automation for homelabs and MSPs.</strong><br>
+  Point it at any app with an OpenAPI spec, and every API call becomes a step you can automate.
+</p>
 
-## What it does
+<p align="center">
+  <a href="https://github.com/Nerdy-Technician/TinkerFlow/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nerdy-Technician/TinkerFlow/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Nerdy-Technician/TinkerFlow/pkgs/container/tinkerflow"><img alt="Docker image" src="https://img.shields.io/badge/ghcr.io-tinkerflow-blue?logo=docker&logoColor=white"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-orange"></a>
+  <img alt="Status: early development" src="https://img.shields.io/badge/status-early%20development-yellow">
+</p>
 
-- **Apps from their API spec.** Install from the built-in app store (70+ self-hosted apps and curated packs such as Home Assistant, ntfy and Healthchecks), upload a spec file, or let TinkerFlow find the spec on your server. Credentials are encrypted at rest.
-- **A visual workflow editor.** Drag apps and steps onto a canvas, link them on success, failure or either, add conditions, loops, switches, code, approvals, email and notifications. Test a single step, pin sample data, and switch to Debug to see any past run painted on the canvas.
-- **Triggers.** Manual, schedule, webhook (with HMAC verification), form, polling an app for changes, email (IMAP), and "when another workflow fails".
-- **Forms and portals.** Publish a form that starts a workflow, and group forms into a branded portal for a customer.
-- **Tenants for MSPs.** Run a workflow once per customer with that customer's credentials and variables. Staff can be limited to their customers.
-- **Workers where the apps are.** Run a worker inside a customer's network and send their workflows to it with worker pools.
-- **Security built in.** Sandboxed code steps, secrets masked everywhere, two-factor sign-in, LDAP and OIDC, scoped API tokens, an audit log, and secrets from Vault, Infisical or Bitwarden. See [Security](#security).
+<p align="center">
+  <a href="https://nerdy-technician.github.io/TinkerFlow/"><strong>Documentation</strong></a> ·
+  <a href="https://nerdy-technician.github.io/TinkerFlow/guide/getting-started">Install</a> ·
+  <a href="docs/roadmap.md">Roadmap</a> ·
+  <a href="https://github.com/Nerdy-Technician/TinkerFlow/issues">Issues</a>
+</p>
 
-## Quick start (Docker)
+> [!WARNING]
+> **TinkerFlow is in early development and isn't ready for production yet.** Expect breaking changes to the database, settings and workflow format between versions, and some missing pieces (see [What's next](#whats-next)). Try it on a test machine, and please [open an issue](https://github.com/Nerdy-Technician/TinkerFlow/issues) for anything that breaks or is confusing.
+
+## Why TinkerFlow
+
+Most self-hosted apps already publish an OpenAPI spec. TinkerFlow reads it and turns every operation into a ready-made step, so you can automate Sonarr, Proxmox, Tactical RMM, Home Assistant or your own service without writing an integration first.
+
+It's built for people who run infrastructure for themselves or for customers:
+
+- **Your apps, not a fixed list.** Install from the built-in store (70+ self-hosted apps and curated packs), upload a spec, or let TinkerFlow find the spec on your server.
+- **One workflow, many customers.** Run a workflow once per tenant with that tenant's credentials and variables, and limit staff to the customers they look after.
+- **Runs where the apps are.** Put a worker inside a customer's network and send their workflows to it. Nothing has to be exposed to the internet.
+- **Secure by default.** Encrypted credentials, sandboxed code, secrets masked in every log, two-factor sign-in, LDAP and OIDC, and an audit log.
+
+## Features
+
+| | |
+|---|---|
+| **Visual editor** | Drag apps and steps onto a canvas, link them on success, failure or either, and add conditions. Test one step at a time, pin sample data, undo and redo. |
+| **Debug view** | Pick any past run and see it on the canvas, with what each step sent and got back. |
+| **Built-in steps** | HTTP, code (JavaScript, Python), set, filter, map, merge, loop, switch, wait, sub-workflow, email, SSH, SQL, AI, approval, notify, store, respond. |
+| **Triggers** | Manual, schedule, webhook (with HMAC verification), form, polling an app for changes, email (IMAP), and when another workflow fails. |
+| **Forms and portals** | Publish a form that starts a workflow, and group forms into a branded portal for a customer. |
+| **Organising** | Folders, tags, and filters by app, trigger and last result. Versions with restore. Export and import as JSON. |
+| **Access** | Local accounts with two-factor, LDAP / Active Directory, OpenID Connect, roles, tenant-scoped staff, and scoped API tokens. |
+| **Secrets** | Credentials encrypted at rest with key rotation, or read at run time from Vault, Infisical or Bitwarden. |
+
+## Quick start
+
+You need Docker with the Compose plugin. Images for `amd64` and `arm64` are published to `ghcr.io/nerdy-technician/tinkerflow`.
 
 ```bash
-git clone <this repository> tinkerflow && cd tinkerflow
-cat > .env <<EOF
-AUTH_SECRET=$(openssl rand -base64 32)
-CREDENTIALS_KEY=$(openssl rand -base64 32)
-AUTH_URL=http://localhost:3000
-EOF
-docker compose up --build -d
+mkdir tinkerflow && cd tinkerflow
+curl -fsSLO https://raw.githubusercontent.com/Nerdy-Technician/TinkerFlow/master/docker-compose.yml
+printf 'AUTH_SECRET=%s\nCREDENTIALS_KEY=%s\nAUTH_URL=http://localhost:3000\n' \
+  "$(openssl rand -base64 32)" "$(openssl rand -base64 32)" > .env
+docker compose up -d
 ```
 
-Open http://localhost:3000 and sign in. The first account to sign in becomes the admin. Compose starts Postgres, the web app on port 3000 and a worker; both apply database migrations when they start.
+Open http://localhost:3000 and sign in with any email and password: the first account becomes the admin. Then open **Integrations → App store** to add your first app.
 
-Keep `CREDENTIALS_KEY` safe. It encrypts every saved credential, and losing it makes them unreadable. Compose falls back to development-only keys when these aren't set, so always set them for anything you keep.
+> [!IMPORTANT]
+> Back up `CREDENTIALS_KEY`. It encrypts every saved credential, and without it they can't be read.
 
-## Run locally
+To upgrade: `docker compose pull && docker compose up -d`. Migrations run automatically, but while TinkerFlow is in early development, back up the database first.
 
-Needs Node 22 or newer and Docker for Postgres.
+## How it works
+
+```
+ Browser ──► Web app (Next.js) ──► PostgreSQL ◄── Worker(s)
+                 │                     ▲              │
+          editor, forms,          runs queue     calls your apps
+          webhooks, API                          (HTTP, SSH, SQL…)
+```
+
+The web app stores workflows and queues runs in Postgres. One or more workers claim queued runs and call your apps. Workers can run anywhere they can reach the database, including inside a customer's network.
+
+## Development
+
+Needs Node 22 or newer, and Docker for Postgres.
 
 ```bash
+git clone https://github.com/Nerdy-Technician/TinkerFlow.git && cd TinkerFlow
+cp .env.example .env          # then set AUTH_SECRET and CREDENTIALS_KEY
 docker compose up postgres -d
-cp .env.example .env
-# Put a real AUTH_SECRET and CREDENTIALS_KEY in .env (openssl rand -base64 32)
 npm install
 npm run db:migrate
-npm run dev
-npm run worker
+npm run dev                   # http://localhost:3000
+npm run worker                # in a second terminal; runs stay queued without it
 ```
 
-Open http://localhost:3000. The worker has to be running or queued runs stay queued. `npm test` runs the tests and `npm run lint` the linter.
+`npm test` runs the tests, `npm run lint` the linter, `npx tsc --noEmit` the type check, and `npm run docs:dev` the documentation site. To build the Docker image yourself: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
-`CREDENTIALS_KEY` is `openssl rand -base64 32`. It encrypts integration secrets. Losing it makes saved credentials unreadable.
+## Documentation
 
-To rotate it, set `CREDENTIALS_KEY_PREVIOUS` to the old key and `CREDENTIALS_KEY` to a new one, then run `npm run keys:rotate`. It re-encrypts every credential and secret variable in one transaction. While both are set, the app reads values under either key. Remove `CREDENTIALS_KEY_PREVIOUS` once every process has restarted.
+The full documentation is at **https://nerdy-technician.github.io/TinkerFlow/**, built from [`docs/`](docs):
 
-## Workers and pools
+- [Install](docs/guide/getting-started.md)
+- [Configuration](docs/guide/configuration.md): environment variables, workers and pools, key rotation
+- [Workflows](docs/guide/workflows.md): the editor, steps, triggers, credentials, tenants and forms
+- [Security](docs/guide/security.md): sign-in, code sandboxing, secrets and hardening
+- [Brand assets](docs/brand.md): logos and colours
 
-A worker with no `WORKER_LABELS` runs workflows whose pool is blank. Set `WORKER_LABELS=acme` on a worker inside a customer's network, and set that workflow's worker pool to `acme`. `WORKER_LABELS=*` takes every pool. A step can name a pool as well. The worker that claims the run has to have every pool the workflow and its steps name, because a run stays on one worker.
+## What's next
 
-## Configuration
+Before a first stable release: git sync between environments, a Helm chart, GraphQL and Postman import, importing n8n and Shuffle workflows, a community pack format, and more curated packs for MSP and security tools. See the [roadmap](docs/roadmap.md).
 
-Everything is set with environment variables; `.env.example` lists them all with comments. The ones you'll reach for:
+## Contributing
 
-| Variable | What it does |
-|---|---|
-| `DATABASE_URL` | Postgres connection string. |
-| `AUTH_SECRET` | Signs sessions. `openssl rand -base64 32`. |
-| `AUTH_URL` | The public address people use, for sign-in callbacks and links. |
-| `CREDENTIALS_KEY` | Encrypts saved credentials. 32 bytes, base64. |
-| `AUTH_OIDC_*`, `LDAP_*` | Single sign-on and directory sign-in. Can also be set in Settings → Authentication. |
-| `ANTHROPIC_API_KEY`, `AI_MODEL` | For AI steps and naming an app's actions with AI. |
-| `WORKER_LABELS` | Which worker pools this worker serves. |
-| `PYTHON_SANDBOX_UID` | Turns on Python code steps, run as this unprivileged user. |
-| `TRUST_PROXY_HOPS` | Reverse proxies in front of TinkerFlow, for rate limiting by client IP. Default 1. |
-| `TINKERFLOW_BREAK_GLASS` | `1` lets local admins sign in with a password when SSO is required and broken. |
-
-## Security
-
-- **Two-factor sign-in** for local accounts from Settings → Account, with 10 single-use recovery codes. Admins can require it, and can reset it for a user under Users.
-- **Sign-in policy** (Settings → Authentication): turn off local passwords for everyone, admins included. If SSO breaks, start the web process with `TINKERFLOW_BREAK_GLASS=1` to let local admins back in.
-- **Lockout and rate limits**: 10 failed sign-ins for one name in 15 minutes lock it for the rest of that window. Webhooks, form links and portals allow 60 requests a minute per link and client IP, then answer 429. The client IP is read from `X-Forwarded-For` as written by your reverse proxy: set `TRUST_PROXY_HOPS` to the number of proxies in front of TinkerFlow (default 1).
-- **API tokens** are read only, read and run, or full, can be limited to one tenant, and can expire. A token tied to a tenant only sees and starts that tenant's runs.
-- **Tenant scoping**: a user who isn't an admin and belongs to tenants only sees those tenants' runs, credentials and variables. Users in no tenant see everything, so a single-person install works as before.
-- **Approvals** can require a signed-in approver who isn't the person who started the run (Settings → Authentication).
-- **Audit log** records credential use per run, and exports as CSV or JSON.
-- **Secrets** are masked in every stored step output, not only HTTP requests. See Code steps, key rotation and secret references below.
-- Pages send a Content-Security-Policy with a per-request nonce, plus `nosniff`, a referrer policy and a permissions policy.
-
-## Sign-in
-
-Local email and password, optional OIDC (`AUTH_OIDC_*`), and optional LDAP (`LDAP_*`, see `.env.example`). LDAP binds with the service account, finds exactly one user with the filter, then binds as that user to check the password.
-
-## Workflows
-
-Steps sit on a canvas and are joined by links. A link fires when its source step succeeds, fails, or either, and can carry a condition such as `{{steps.get.json.state}}` equals `open`. Each step runs at most once per run. A failed step with no failure link fails the run. Workflows saved before links existed run as a straight line.
-
-## Code steps
-
-JavaScript Code steps run in QuickJS compiled to WebAssembly, with 1 second of CPU and 32MB of memory. Only JSON goes in and out, so the code can't reach the worker, its environment or the network.
-
-Python Code steps are off unless `PYTHON_SANDBOX_UID` is set. They then run `python3` as that user (and `PYTHON_SANDBOX_GID`), so they can't read the worker's environment, with 256MB of memory, 5 seconds of CPU, and no new processes or files. The worker has to run as root to switch users; `65534` (nobody) works. Python still has the worker's network, so it can reach anything the worker can: your database, a `bw serve` on localhost, other services on the LAN. Only turn it on where every editor is trusted that far, or run the worker in its own network namespace.
-
-## Secrets from Vault, Infisical or Bitwarden
-
-Any variable or credential field can hold a reference instead of the value: `vault://secret/app#password` (Vault KV v2), `infisical://project/env/path#KEY`, or `bw://item-id#password` (Bitwarden or Vaultwarden through `bw serve`, including custom fields by name). The worker fetches them when a run starts and masks them like any other secret. Set `VAULT_ADDR` and `VAULT_TOKEN`, `INFISICAL_TOKEN` (and `INFISICAL_URL` for a self-hosted instance), or `BW_SERVE_URL` on the worker. A reference that can't be read fails the run and names the reference.
-
-## App credentials
-
-None, API key, HTTP basic, bearer, OAuth client credentials, or OAuth sign-in (authorization code with PKCE). For OAuth sign-in, register `AUTH_URL/api/oauth/callback` with the provider, save the credential, then press Connect. The worker refreshes tokens near expiry and saves the new ones.
-
-## Data between runs
-
-A Store step gets, sets, or deletes a key. The key is kept per tenant when the run is for a tenant, and globally otherwise. A later step reads `{{steps.save.json.value}}`. Use it for tickets already handled, dedupe, and cursors.
-
-## Tenant variables
-
-A tenant can name a parent. The parent's variables apply first. The child overrides the same name. Workspace variables sit underneath both.
-
-## Forms
-
-A form field can be a dropdown. List choices one per line (`value|Label`), or point the field at a GET action. Label and value paths read each item and default to `name` and `id`.
-
-## Not in this version yet
-
-Git sync between environments, a Helm chart, GraphQL and Postman import, importing n8n or Shuffle workflows, a community pack format, and an AI agent step. The [roadmap](docs/ROADMAP.md) has the full list.
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 ## License
 
 TinkerFlow is free software under the [GNU Affero General Public License v3.0](LICENSE) or later. If you run a modified version as a service for others, you must offer them its source.
-
-## Contributing
-
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.

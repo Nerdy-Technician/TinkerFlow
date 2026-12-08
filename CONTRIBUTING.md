@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, app packs, fixes and docs are all welcome.
 
 ## Getting set up
 
-Follow "Run locally" in the [README](README.md): Postgres in Docker, `npm install`, `npm run db:migrate`, then `npm run dev` and `npm run worker` in two terminals.
+Follow "Development" in the [README](README.md): Postgres in Docker, `npm install`, `npm run db:migrate`, then `npm run dev` and `npm run worker` in two terminals.
 
 ## Before you open a pull request
 
@@ -15,7 +15,7 @@ npm test
 npm run build
 ```
 
-CI runs the same checks. Add or update tests for behaviour you change; tests live next to the code as `*.test.ts` and run with Vitest.
+CI runs the same checks, and builds the Docker image. If you change the documentation, check it with `npm run docs:dev`. Add or update tests for behaviour you change; tests live next to the code as `*.test.ts` and run with Vitest.
 
 ## Conventions
 

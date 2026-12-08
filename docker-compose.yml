@@ -1,12 +1,43 @@
+# TinkerFlow: web app, worker and Postgres.
+#
+#   1. Create a .env file next to this one with at least:
+#        AUTH_SECRET=...       (openssl rand -base64 32)
+#        CREDENTIALS_KEY=...   (openssl rand -base64 32)
+#        AUTH_URL=http://localhost:3000
+#   2. docker compose up -d
+#
+# Images are built by GitHub Actions and published to ghcr.io. To build from source instead:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#
+# Every setting is described in .env.example and https://nerdy-technician.github.io/TinkerFlow/
+
+name: tinkerflow
+
+x-app: &app
+  image: ${TINKERFLOW_IMAGE:-ghcr.io/nerdy-technician/tinkerflow:latest}
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+x-env: &env
+  DATABASE_URL: postgres://tinkerflow:${POSTGRES_PASSWORD:-tinkerflow}@postgres:5432/tinkerflow
+  CREDENTIALS_KEY: ${CREDENTIALS_KEY:?Set CREDENTIALS_KEY in .env (openssl rand -base64 32)}
+  CREDENTIALS_KEY_PREVIOUS: ${CREDENTIALS_KEY_PREVIOUS:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-}
+
 services:
   postgres:
     image: postgres:17
+    restart: unless-stopped
     environment:
       POSTGRES_USER: tinkerflow
-      POSTGRES_PASSWORD: tinkerflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tinkerflow}
       POSTGRES_DB: tinkerflow
+    # Only reachable from this machine. Remote workers need a route to it; see the docs.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -15,44 +46,57 @@ services:
       timeout: 5s
       retries: 10
 
+  # Applies database migrations once, before the web app and worker start.
   migrate:
-    build: .
+    image: ${TINKERFLOW_IMAGE:-ghcr.io/nerdy-technician/tinkerflow:latest}
     command: npx tsx scripts/migrate.ts
+    restart: "no"
     environment:
-      DATABASE_URL: postgres://tinkerflow:tinkerflow@postgres:5432/tinkerflow
+      DATABASE_URL: postgres://tinkerflow:${POSTGRES_PASSWORD:-tinkerflow}@postgres:5432/tinkerflow
     depends_on:
       postgres:
         condition: service_healthy
 
   web:
-    build: .
+    <<: *app
     command: npm start
     ports:
-      - "3000:3000"
+      - "${TINKERFLOW_PORT:-3000}:3000"
     environment:
-      DATABASE_URL: postgres://tinkerflow:tinkerflow@postgres:5432/tinkerflow
-      AUTH_SECRET: ${AUTH_SECRET:-dev-only-change-me-please-32b}
+      <<: *env
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env (openssl rand -base64 32)}
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
-      CREDENTIALS_KEY: ${CREDENTIALS_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
       AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
       AUTH_OIDC_CLIENT_ID: ${AUTH_OIDC_CLIENT_ID:-}
       AUTH_OIDC_CLIENT_SECRET: ${AUTH_OIDC_CLIENT_SECRET:-}
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
+      LDAP_URL: ${LDAP_URL:-}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      LDAP_SEARCH_BASE: ${LDAP_SEARCH_BASE:-}
+      LDAP_USER_FILTER: ${LDAP_USER_FILTER:-}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      TINKERFLOW_BREAK_GLASS: ${TINKERFLOW_BREAK_GLASS:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
 
   worker:
-    build: .
+    <<: *app
     command: npx tsx worker/index.ts
     environment:
-      DATABASE_URL: postgres://tinkerflow:tinkerflow@postgres:5432/tinkerflow
-      CREDENTIALS_KEY: ${CREDENTIALS_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+      <<: *env
       WORKER_LABELS: ${WORKER_LABELS:-}
-      # Python Code steps are off unless set. See "Code steps" in the README before turning them on.
+      # Python code steps stay off unless this is set. Read the security docs first.
       PYTHON_SANDBOX_UID: ${PYTHON_SANDBOX_UID:-}
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
+      PYTHON_SANDBOX_GID: ${PYTHON_SANDBOX_GID:-}
+      VAULT_ADDR: ${VAULT_ADDR:-}
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+      INFISICAL_URL: ${INFISICAL_URL:-}
+      INFISICAL_TOKEN: ${INFISICAL_TOKEN:-}
+      BW_SERVE_URL: ${BW_SERVE_URL:-}
 
 volumes:
   pgdata:

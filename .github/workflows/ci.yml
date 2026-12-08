@@ -27,9 +27,3 @@ jobs:
           DATABASE_URL: postgres://tinkerflow:tinkerflow@localhost:5432/tinkerflow
           AUTH_SECRET: ci-only-not-a-secret-ci-only-not-a-secret
           CREDENTIALS_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-
-  docker:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker build -t tinkerflow:ci .

@@ -14,7 +14,7 @@ Only the latest release and the main branch get security fixes.
 
 ## Hardening notes
 
-The [Security section of the README](README.md#security) describes the built-in protections. When you deploy:
+[The security guide](docs/guide/security.md) describes the built-in protections. When you deploy:
 
 - Set strong `AUTH_SECRET` and `CREDENTIALS_KEY` values and keep them out of version control.
 - Put TinkerFlow behind HTTPS, and set `TRUST_PROXY_HOPS` to match your proxies.

@@ -1,0 +1,22 @@
+/* TinkerFlow's ember orange, matching the app. */
+:root {
+  --vp-c-brand-1: #d8410f;
+  --vp-c-brand-2: #ef4c14;
+  --vp-c-brand-3: #ef4c14;
+  --vp-c-brand-soft: rgba(239, 76, 20, 0.14);
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #fe5a19 20%, #fb9c1b);
+  --vp-home-hero-image-background-image: radial-gradient(circle, rgba(251, 156, 27, 0.35), rgba(239, 76, 20, 0.15) 60%, transparent 70%);
+  --vp-home-hero-image-filter: blur(56px);
+}
+
+.dark {
+  --vp-c-brand-1: #ff7a45;
+  --vp-c-brand-2: #ff6224;
+  --vp-c-brand-3: #ff6224;
+  --vp-c-brand-soft: rgba(255, 98, 36, 0.16);
+}
+
+.VPNavBarTitle .logo {
+  height: 30px;
+}
