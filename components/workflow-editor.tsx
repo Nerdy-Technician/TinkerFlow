@@ -5,7 +5,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { restoreWorkflowVersion, saveWorkflow } from "@/lib/actions/workflows";
 import { loadDebugRuns, type DebugRun, type DebugStep } from "@/lib/actions/debug";
 import { testStep } from "@/lib/actions/test-step";
-import { emptyHistory, record, redo, stepStatuses, undo } from "@/lib/workflows/editor-state";
+import { emptyHistory, record, redo, shouldRecord, stepStatuses, undo } from "@/lib/workflows/editor-state";
+import { checkSampleBody } from "@/lib/workflows/sample-body";
 import { conditionOperators, type ConditionOperator } from "@/lib/runner/condition";
 import { sampleExpressions } from "@/lib/workflows/fields";
 import { renameInEdges } from "@/lib/workflows/graph";
@@ -120,36 +121,40 @@ export function WorkflowEditor({
   const [history, setHistory] = useState(() => emptyHistory<Snapshot>());
   const formRef = useRef<HTMLFormElement>(null);
   const flowRef = useRef<{ fitView: (options?: FitOptions) => void } | null>(null);
-  const lastRecorded = useRef(0);
+  const lastRecorded = useRef<{ key: string | undefined; at: number } | null>(null);
   const selectedRun = debugRuns?.find((run) => run.id === selectedRunId) ?? null;
-  const canUndo = history.past.length > 0;
-  const canRedo = history.future.length > 0;
+  // Steps can only change in Build mode with the canvas showing.
+  const canvasEditable = !readOnly && mode === "build" && !(trigger === "form" && design === "form");
+  const canUndo = canvasEditable && history.past.length > 0;
+  const canRedo = canvasEditable && history.future.length > 0;
 
-  // Every structural change goes through here so it can be undone. Typing in one field
-  // within a second of the last change counts as the same change.
-  function remember() {
+  // Every change goes through here so it can be undone. Structural changes are always
+  // their own step; typing in one field (key) within a second is one step.
+  function remember(key?: string) {
     const now = Date.now();
-    if (now - lastRecorded.current > 1000) setHistory((current) => record(current, { steps, edges }));
-    lastRecorded.current = now;
+    if (shouldRecord(lastRecorded.current, key, now)) setHistory((current) => record(current, { steps, edges }));
+    lastRecorded.current = { key, at: now };
   }
 
   function doUndo() {
+    if (!canvasEditable) return;
     const back = undo(history, { steps, edges });
     if (!back) return;
     setHistory(back.history);
     setSteps(back.value.steps);
     setEdges(back.value.edges);
-    lastRecorded.current = 0;
+    lastRecorded.current = null;
     setSelection({ kind: "none" });
   }
 
   function doRedo() {
+    if (!canvasEditable) return;
     const forward = redo(history, { steps, edges });
     if (!forward) return;
     setHistory(forward.history);
     setSteps(forward.value.steps);
     setEdges(forward.value.edges);
-    lastRecorded.current = 0;
+    lastRecorded.current = null;
     setSelection({ kind: "none" });
   }
 
@@ -165,6 +170,11 @@ export function WorkflowEditor({
   }
 
   async function runTest(step: StepDraft) {
+    const problem = checkSampleBody(sampleBody);
+    if (problem) {
+      setTestOutput(problem);
+      return;
+    }
     const pins: Record<string, unknown> = {};
     for (const other of steps) {
       if (!other.pinned?.trim() || other.stepKey === step.stepKey) continue;
@@ -239,6 +249,7 @@ export function WorkflowEditor({
   }
 
   function deleteSelection() {
+    if (!canvasEditable) return;
     if (selection.kind === "step") removeStep(selection.index);
     if (selection.kind === "edge") {
       remember();
@@ -295,7 +306,7 @@ export function WorkflowEditor({
   }
 
   function updateStep(index: number, patch: Partial<StepDraft>) {
-    remember();
+    remember("x" in patch || "y" in patch ? undefined : `step:${index}:${Object.keys(patch).sort().join(",")}`);
     setSteps((current) => current.map((step, stepIndex) => (stepIndex === index ? { ...step, ...patch } : step)));
   }
 
@@ -326,7 +337,7 @@ export function WorkflowEditor({
   }
 
   function updateEdge(index: number, patch: Partial<EdgeDraft>) {
-    remember();
+    remember(`edge:${index}:${Object.keys(patch).sort().join(",")}`);
     setEdges((current) => current.map((edge, other) => (other === index ? { ...edge, ...patch } : edge)));
   }
 
@@ -380,6 +391,8 @@ export function WorkflowEditor({
         setError(result?.error ?? null);
       }}
     >
+      {/* Enter in any field saves. Without this, the first submit button (Execute) would start a run. */}
+      <button type="submit" hidden disabled={readOnly || saving} tabIndex={-1} aria-hidden />
       {trigger === "form" && design === "form" ? null : (
         <LeftPanel
           operations={operations}
@@ -466,7 +479,14 @@ export function WorkflowEditor({
           <div className="pointer-events-auto flex items-center gap-2">
             {trigger === "form" ? (
               <div className="segmented shadow-sm" role="group" aria-label="Designer">
-                <button type="button" data-active={design === "form"} onClick={() => setDesign("form")}>
+                <button
+                  type="button"
+                  data-active={design === "form"}
+                  onClick={() => {
+                    setDesign("form");
+                    setSelection({ kind: "none" });
+                  }}
+                >
                   Form
                 </button>
                 <button type="button" data-active={design === "canvas"} onClick={() => setDesign("canvas")}>
@@ -546,7 +566,18 @@ export function WorkflowEditor({
 
         <div className="absolute bottom-4 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-xl border border-line bg-surface p-1.5 shadow-lg">
           {runAction ? (
-            <button formAction={runAction} className="btn btn-primary btn-sm !h-9 !w-9 !p-0" title="Execute with the sample input">
+            <button
+              formAction={runAction}
+              className="btn btn-primary btn-sm !h-9 !w-9 !p-0"
+              title="Execute the saved workflow with the sample input"
+              onClick={(event) => {
+                const problem = checkSampleBody(sampleBody);
+                if (problem) {
+                  event.preventDefault();
+                  setError(problem);
+                }
+              }}
+            >
               <Icon name="play" className="h-4 w-4" />
               <span className="sr-only">Execute</span>
             </button>
@@ -577,10 +608,10 @@ export function WorkflowEditor({
             </button>
           )}
           <span className="mx-1 h-6 w-px bg-line" />
-          <ToolButton icon="undo" label="Undo (Ctrl+Z)" disabled={readOnly || !canUndo} onClick={doUndo} />
-          <ToolButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={readOnly || !canRedo} onClick={doRedo} />
+          <ToolButton icon="undo" label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={doUndo} />
+          <ToolButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={doRedo} />
           <ToolButton icon="fit" label="Fit to screen" onClick={() => flowRef.current?.fitView({ padding: 0.35, maxZoom: 1.2, duration: 200 })} />
-          <ToolButton icon="trash" label="Delete selected (Delete)" disabled={readOnly || (selection.kind !== "step" && selection.kind !== "edge")} onClick={deleteSelection} />
+          <ToolButton icon="trash" label="Delete selected (Delete)" disabled={!canvasEditable || (selection.kind !== "step" && selection.kind !== "edge")} onClick={deleteSelection} />
           <details className="relative">
             <summary className="btn btn-ghost btn-sm list-none !h-9 !w-9 !p-0" title="Version history">
               <Icon name="history" className="h-4 w-4" />

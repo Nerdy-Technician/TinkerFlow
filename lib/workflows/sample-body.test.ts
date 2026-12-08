@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readSampleBody } from "./sample-body";
+import { checkSampleBody, readSampleBody } from "./sample-body";
 
 describe("readSampleBody", () => {
   it("reads JSON objects and arrays", () => {
@@ -11,5 +11,14 @@ describe("readSampleBody", () => {
     expect(readSampleBody("")).toEqual({});
     expect(readSampleBody("not json")).toEqual({});
     expect(readSampleBody(null)).toEqual({});
+  });
+});
+
+describe("checkSampleBody", () => {
+  it("flags input that isn't JSON", () => {
+    expect(checkSampleBody('{"id": 1')).toBe("The sample input isn't valid JSON.");
+    expect(checkSampleBody('"text"')).toBe("The sample input has to be a JSON object or array.");
+    expect(checkSampleBody(" ")).toBeNull();
+    expect(checkSampleBody('{"id": 1}')).toBeNull();
   });
 });

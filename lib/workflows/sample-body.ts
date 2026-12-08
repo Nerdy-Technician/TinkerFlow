@@ -8,3 +8,13 @@ export function readSampleBody(value: unknown): unknown {
     return {};
   }
 }
+
+export function checkSampleBody(value: string): string | null {
+  if (!value.trim()) return null;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === "object" ? null : "The sample input has to be a JSON object or array.";
+  } catch {
+    return "The sample input isn't valid JSON.";
+  }
+}

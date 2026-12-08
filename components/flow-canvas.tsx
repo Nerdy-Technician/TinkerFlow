@@ -86,7 +86,7 @@ export function FlowCanvas({
         type: "tile",
         position: { x: 0, y: 0 },
         draggable: false,
-        data: { label: trigger.label, triggerIcon: trigger.icon, isTrigger: true, selected: selection.kind === "trigger", status: statuses ? "succeeded" : undefined, onPick: readOnly ? () => onSelect({ kind: "trigger" }) : undefined },
+        data: { label: trigger.label, triggerIcon: trigger.icon, isTrigger: true, selected: selection.kind === "trigger", status: statuses ? "succeeded" : undefined, onPick: () => onSelect({ kind: "trigger" }) },
       },
       ...steps.map((step, index) => {
         const selected = selection.kind === "step" && selection.index === index;
@@ -184,7 +184,13 @@ export function FlowCanvas({
         if (readOnly || !raw || !instance) return;
         event.preventDefault();
         const position = instance.screenToFlowPosition({ x: event.clientX - 22, y: event.clientY - 22 });
-        onDrop(JSON.parse(raw) as DragPayload, position);
+        let payload: unknown;
+        try {
+          payload = JSON.parse(raw);
+        } catch {
+          return;
+        }
+        if (isDragPayload(payload)) onDrop(payload, position);
       }}
       deleteKeyCode={null}
       fitView
@@ -242,3 +248,9 @@ function TileNodeView({ data }: NodeProps<TileNode>) {
 }
 
 const nodeTypes = { tile: TileNodeView };
+
+function isDragPayload(value: unknown): value is DragPayload {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (item.kind === "action" && typeof item.operationId === "string") || (item.kind === "builtin" && typeof item.builtin === "string");
+}

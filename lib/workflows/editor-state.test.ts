@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyHistory, record, redo, runSummary, runsPerDay, undo } from "./editor-state";
+import { emptyHistory, record, redo, runSummary, runsPerDay, shouldRecord, undo } from "./editor-state";
 
 describe("undo history", () => {
   it("undoes and redoes snapshots", () => {
@@ -44,5 +44,18 @@ describe("runsPerDay", () => {
     expect(days.at(-1)).toEqual({ day: "2026-12-08", count: 2 });
     expect(days.find((item) => item.day === "2026-12-01")?.count).toBe(1);
     expect(days.reduce((sum, item) => sum + item.count, 0)).toBe(3);
+  });
+});
+
+describe("shouldRecord", () => {
+  it("always records structural changes", () => {
+    expect(shouldRecord({ key: undefined, at: 1000 }, undefined, 1100)).toBe(true);
+  });
+
+  it("merges quick typing in the same field only", () => {
+    expect(shouldRecord({ key: "step:0:config", at: 1000 }, "step:0:config", 1500)).toBe(false);
+    expect(shouldRecord({ key: "step:0:config", at: 1000 }, "step:0:retries", 1500)).toBe(true);
+    expect(shouldRecord({ key: "step:0:config", at: 1000 }, "step:0:config", 2500)).toBe(true);
+    expect(shouldRecord(null, "step:0:config", 1000)).toBe(true);
   });
 });

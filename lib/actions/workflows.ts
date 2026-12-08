@@ -7,11 +7,13 @@ import { recordAudit } from "../audit";
 import { getScope, scopeAllows } from "../auth/scope";
 import { ForbiddenError, requireRole } from "../auth/session";
 import { getDb } from "../db/client";
-import { integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
+import { integrations, operations, runSteps, runs, tenantMembers, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
+import { workflowVisible } from "../runs/pools";
+import type { Role } from "../auth/roles";
 import { insertRunsForWorkflow } from "../runs/queue";
 import { validateEdges } from "../workflows/graph";
 import { normalizeFolder } from "../workflows/folders";
-import { readSampleBody } from "../workflows/sample-body";
+import { checkSampleBody, readSampleBody } from "../workflows/sample-body";
 import { readPortableFile, resolveSteps } from "../workflows/portable";
 import { triggerTypes, type FormOptions, type WorkflowDraft } from "../workflows/types";
 
@@ -278,9 +280,19 @@ export async function duplicateWorkflow(workflowId: string) {
   redirect(`/workflows/${id}`);
 }
 
+// Only the workflows this user can see in the list: staff limited to tenants can't touch another tenant's.
+async function visibleWorkflowIds(actor: { id: string; role: Role }, ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const admin = actor.role === "admin";
+  const db = getDb();
+  const memberships = admin ? [] : (await db.select({ tenantId: tenantMembers.tenantId }).from(tenantMembers).where(eq(tenantMembers.userId, actor.id))).map((row) => row.tenantId);
+  const rows = await db.select({ id: workflows.id, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).where(inArray(workflows.id, ids));
+  return rows.filter((row) => workflowVisible(row, memberships, admin)).map((row) => row.id);
+}
+
 export async function deleteWorkflows(formData: FormData) {
   const actor = await requireRole("editor");
-  const ids = [...new Set(formData.getAll("id").map((value) => String(value)).filter(Boolean))];
+  const ids = await visibleWorkflowIds(actor, [...new Set(formData.getAll("id").map((value) => String(value)).filter(Boolean))]);
   if (ids.length === 0) redirect("/workflows?error=Select a workflow to delete");
   const gone = await getDb().delete(workflows).where(inArray(workflows.id, ids)).returning({ name: workflows.name });
   await recordAudit(actor.email, "workflow.deleted", gone.map((row) => row.name).join(", "), { count: gone.length });
@@ -289,7 +301,7 @@ export async function deleteWorkflows(formData: FormData) {
 
 export async function moveWorkflows(formData: FormData) {
   const actor = await requireRole("editor");
-  const ids = [...new Set(formData.getAll("id").map((value) => String(value)).filter(Boolean))];
+  const ids = await visibleWorkflowIds(actor, [...new Set(formData.getAll("id").map((value) => String(value)).filter(Boolean))]);
   const folder = normalizeFolder(String(formData.get("folder") ?? "")).slice(0, 200);
   if (ids.length === 0) redirect("/workflows?error=Select a workflow to move");
   const moved = await getDb().update(workflows).set({ folder }).where(inArray(workflows.id, ids)).returning({ name: workflows.name });
@@ -436,7 +448,10 @@ function parseBody(body: string | null) {
 
 export async function enqueueManualRun(workflowId: string, formData?: FormData) {
   const actor = await requireRole("operator");
-  const queued = await insertRunsForWorkflow(workflowId, { body: readSampleBody(formData?.get("sampleBody")) }, "", actor.id);
+  const sample = formData?.get("sampleBody");
+  const problem = typeof sample === "string" ? checkSampleBody(sample) : null;
+  if (problem) redirect(`/workflows/${workflowId}?error=${encodeURIComponent(problem)}`);
+  const queued = await insertRunsForWorkflow(workflowId, { body: readSampleBody(sample) }, "", actor.id);
   const run = queued[0];
   if (!run) redirect(`/workflows/${workflowId}?error=${encodeURIComponent("This workflow runs for each tenant, and there are no tenants in scope.")}`);
   await recordAudit(actor.email, "run.started", workflowId, { runId: run.id });

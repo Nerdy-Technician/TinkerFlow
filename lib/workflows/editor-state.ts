@@ -59,3 +59,12 @@ export function runsPerDay(createdAt: Date[], now: Date, days = 14): { day: stri
   }
   return out;
 }
+
+const COALESCE_MS = 1000;
+
+// Structural changes (no key) are always their own undo step. Typing in one field
+// within a second of the last keystroke in that same field is one step.
+export function shouldRecord(last: { key: string | undefined; at: number } | null, key: string | undefined, now: number): boolean {
+  if (!key || !last || last.key !== key) return true;
+  return now - last.at > COALESCE_MS;
+}
