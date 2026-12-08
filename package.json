@@ -12,6 +12,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "keys:rotate": "tsx scripts/rotate-keys.ts",
     "docs:dev": "vitepress dev docs",
+    "docs:apps": "tsx scripts/docs-apps.ts",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs"
   },

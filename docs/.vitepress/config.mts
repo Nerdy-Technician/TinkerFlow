@@ -17,6 +17,7 @@ export default defineConfig({
     siteTitle: false,
     nav: [
       { text: "Guide", link: "/guide/introduction" },
+      { text: "Apps", link: "/guide/apps" },
       { text: "Roadmap", link: "/roadmap" },
       { text: "Brand", link: "/brand" },
     ],
@@ -33,6 +34,8 @@ export default defineConfig({
         text: "Using TinkerFlow",
         items: [
           { text: "Workflows", link: "/guide/workflows" },
+          { text: "OpenAPI import", link: "/guide/openapi" },
+          { text: "Integrated apps", link: "/guide/apps" },
           { text: "Security", link: "/guide/security" },
         ],
       },
