@@ -117,7 +117,11 @@ A form field can be a dropdown. List choices one per line (`value|Label`), or po
 
 ## Not in this version yet
 
-Git sync between environments, a Helm chart, GraphQL and Postman import, importing n8n or Shuffle workflows, a community pack format, and an AI agent step. The [roadmap](docs/superpowers/specs/2026-12-08-roadmap.md) has the full list.
+Git sync between environments, a Helm chart, GraphQL and Postman import, importing n8n or Shuffle workflows, a community pack format, and an AI agent step. The [roadmap](docs/ROADMAP.md) has the full list.
+
+## License
+
+TinkerFlow is free software under the [GNU Affero General Public License v3.0](LICENSE) or later. If you run a modified version as a service for others, you must offer them its source.
 
 ## Contributing
 
