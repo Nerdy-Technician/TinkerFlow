@@ -191,6 +191,7 @@ export const runs = pgTable("runs", {
   responseStatus: integer("response_status"),
   responseBody: text("response_body"),
   source: text("source").notNull().default(""),
+  startedBy: text("started_by").notNull().default(""),
   tenantId: uuid("tenant_id"),
   startStep: text("start_step"),
   seed: jsonb("seed"),

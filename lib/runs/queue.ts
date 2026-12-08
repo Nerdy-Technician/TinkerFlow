@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { runs, tenantMembers, tenants, workflows } from "../db/schema";
+import { runs, tenantMembers, tenants, users, workflows } from "../db/schema";
 
 export async function insertRunsForWorkflow(workflowId: string, payload: { body?: unknown }, source = "", userId?: string, onlyTenantId?: string) {
   const db = getDb();
@@ -10,13 +10,14 @@ export async function insertRunsForWorkflow(workflowId: string, payload: { body?
   const targets = onlyTenantId ? found.filter((tenant) => tenant.id === onlyTenantId) : found;
   if (onlyTenantId && targets.length === 0) return [];
   if ((workflow.tenantMode === "each" || workflow.tenantMode === "one") && targets.length === 0) return [];
+  const [starter] = userId ? await db.select({ email: users.email }).from(users).where(eq(users.id, userId)) : [];
   const created = [];
   const list = targets.length > 0 ? targets : [null];
   for (const tenant of list) {
     const body = withTenant(payload.body, tenant);
     const [run] = await db
       .insert(runs)
-      .values({ workflowId, status: "queued", source, tenantId: tenant?.id ?? null, triggerPayload: { body } })
+      .values({ workflowId, status: "queued", source, startedBy: starter?.email ?? "", tenantId: tenant?.id ?? null, triggerPayload: { body } })
       .returning();
     if (run) created.push(run);
   }

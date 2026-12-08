@@ -18,11 +18,11 @@ export function decideFormAccess(
 }
 
 export function safeFormNext(value: string | undefined): string {
-  const local = value?.startsWith("/f/") || value?.startsWith("/p/");
+  const local = value?.startsWith("/f/") || value?.startsWith("/p/") || value?.startsWith("/a/");
   if (!value || !local || value.startsWith("//") || value.includes("\\") || value.includes("..")) return "/workflows";
   try {
     const url = new URL(value, "http://local");
-    if (url.origin !== "http://local" || !(url.pathname.startsWith("/f/") || url.pathname.startsWith("/p/"))) return "/workflows";
+    if (url.origin !== "http://local" || !(url.pathname.startsWith("/f/") || url.pathname.startsWith("/p/") || url.pathname.startsWith("/a/"))) return "/workflows";
     return `${url.pathname}${url.search}`;
   } catch {
     return "/workflows";

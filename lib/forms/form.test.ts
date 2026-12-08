@@ -28,6 +28,8 @@ describe("form access", () => {
   it("only returns to a form path", () => {
     expect(safeFormNext("/f/abc?client=ada")).toBe("/f/abc?client=ada");
     expect(safeFormNext("/p/abc")).toBe("/p/abc");
+    expect(safeFormNext("/a/tok")).toBe("/a/tok");
+    expect(safeFormNext("/a/../settings")).toBe("/workflows");
     expect(safeFormNext("https://evil.example/f/abc")).toBe("/workflows");
     expect(safeFormNext("/workflows")).toBe("/workflows");
   });

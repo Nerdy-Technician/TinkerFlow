@@ -9,3 +9,4 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_ciphertext text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_codes jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS started_by text NOT NULL DEFAULT '';

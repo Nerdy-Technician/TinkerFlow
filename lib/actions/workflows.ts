@@ -376,7 +376,7 @@ export async function retryRun(workflowId: string, runId: string) {
   if (!previous || previous.workflowId !== workflowId || !scopeAllows(await getScope(actor), previous.tenantId)) redirect(`/workflows/${workflowId}/runs`);
   const [run] = await db
     .insert(runs)
-    .values({ workflowId, status: "queued", tenantId: previous.tenantId, triggerPayload: previous.triggerPayload ?? { body: {} } })
+    .values({ workflowId, status: "queued", startedBy: actor.email, tenantId: previous.tenantId, triggerPayload: previous.triggerPayload ?? { body: {} } })
     .returning();
   if (!run) throw new Error("Run was not queued");
   await recordAudit(actor.email, "run.started", workflowId, { runId: run.id });
@@ -401,6 +401,7 @@ export async function retryFromStep(workflowId: string, runId: string, stepKey: 
     .values({
       workflowId,
       status: "queued",
+      startedBy: actor.email,
       tenantId: previous.tenantId,
       startStep: stepKey,
       seed,

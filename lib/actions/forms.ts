@@ -55,7 +55,7 @@ export async function submitForm(token: string, formData: FormData) {
   const pickedTenant = fields.find((field) => field.type === "tenant" && field.key);
   const picked = pickedTenant ? body[pickedTenant.key] : undefined;
   const tenantId = (typeof picked === "string" ? picked : workflow.tenantId) || null;
-  const [run] = await db.insert(runs).values({ workflowId: workflow.id, status: "queued", triggerPayload: { body }, tenantId }).returning();
+  const [run] = await db.insert(runs).values({ workflowId: workflow.id, status: "queued", startedBy: gate.user?.email ?? "", triggerPayload: { body }, tenantId }).returning();
   if (options.wait && run) redirect(`/f/${token}/r/${run.id}`);
   const success = options.success?.trim() || `Submitted. Run ${run?.id ?? ""} is queued.`;
   redirect(`/f/${token}?notice=${encodeURIComponent(success)}`);
