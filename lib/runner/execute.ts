@@ -600,12 +600,13 @@ async function applyAuth(
     headers.set("authorization", `Bearer ${token}`);
     return;
   }
+  // A blank key or token means "no auth" (public ntfy topics, Healthchecks pings), not an empty header.
   if (auth.type === "apiKey") {
-    headers.set(auth.header, auth.secret);
+    if (auth.secret) headers.set(auth.header, auth.secret);
     return;
   }
   if (auth.type === "bearer") {
-    headers.set("authorization", `Bearer ${auth.token}`);
+    if (auth.token) headers.set("authorization", `Bearer ${auth.token}`);
     return;
   }
   if (auth.type === "basic") {

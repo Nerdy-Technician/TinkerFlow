@@ -1,4 +1,5 @@
 import type { AuthType } from "../credentials/store";
+import { homelabPacks } from "../packs/homelab";
 
 export const categories = ["Media", "Media automation", "Photos & documents", "Network & DNS", "Dev & CI", "Infrastructure", "Security & identity", "Home & productivity"] as const;
 export type Category = (typeof categories)[number];
@@ -755,6 +756,7 @@ export const catalog: CatalogApp[] = [
     hostExample: "https://sentry.example.com",
     notes: ["The spec is fully dereferenced and large. Self-hosted Sentry and sentry.io use the same paths."],
   },
+  ...homelabPacks,
 ];
 
 export function findCatalogApp(slug: string): CatalogApp | undefined {

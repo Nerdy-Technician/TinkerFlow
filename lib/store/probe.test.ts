@@ -130,7 +130,7 @@ describe("catalog", () => {
   it("has unique slugs, an icon, and a spec source for every app", () => {
     const slugs = new Set(catalog.map((app) => app.slug));
     expect(slugs.size).toBe(catalog.length);
-    expect(catalog.length).toBe(67);
+    expect(catalog.length).toBe(70);
     for (const app of catalog) {
       expect(app.icon.slug).toMatch(/^[a-z0-9-]+$/);
       if (app.spec.kind === "hosted") expect(app.spec.paths.every((path) => path.startsWith("/"))).toBe(true);
