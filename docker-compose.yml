@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: tinkerflow
+      POSTGRES_PASSWORD: tinkerflow
+      POSTGRES_DB: tinkerflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tinkerflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: .
+    command: npx tsx scripts/migrate.ts
+    environment:
+      DATABASE_URL: postgres://tinkerflow:tinkerflow@postgres:5432/tinkerflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build: .
+    command: npm start
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://tinkerflow:tinkerflow@postgres:5432/tinkerflow
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-change-me-please-32b}
+      AUTH_URL: ${AUTH_URL:-http://localhost:3000}
+      CREDENTIALS_KEY: ${CREDENTIALS_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+      AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
+      AUTH_OIDC_CLIENT_ID: ${AUTH_OIDC_CLIENT_ID:-}
+      AUTH_OIDC_CLIENT_SECRET: ${AUTH_OIDC_CLIENT_SECRET:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    command: npx tsx worker/index.ts
+    environment:
+      DATABASE_URL: postgres://tinkerflow:tinkerflow@postgres:5432/tinkerflow
+      CREDENTIALS_KEY: ${CREDENTIALS_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+      WORKER_LABELS: ${WORKER_LABELS:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

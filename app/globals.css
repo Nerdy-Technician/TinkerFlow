@@ -1,0 +1,234 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --bg: #f3f3f1;
+  --surface: #ffffff;
+  --sunken: #ecebe8;
+  --field: #ffffff;
+  --ink: #18181b;
+  --muted: #6b6b74;
+  --line: #e2e1dd;
+  --line-strong: #cdcbc6;
+  --ember: #ef4c14;
+  --ok: #0c8a62;
+  --bad: #cf3427;
+  --warn: #b06f06;
+  --nav: #17171c;
+  --nav-ink: #ecebe8;
+  --nav-muted: #8f8f99;
+  --nav-line: #2a2b32;
+  --dots: #c9c7c1;
+  --mark-http: #d44812;
+  --mark-code: #4d5ed6;
+  --mark-set: #a56a08;
+  --mark-filter: #6e4eb8;
+  --mark-map: #0d7a68;
+  --mark-merge: #2d6cb3;
+  --mark-loop: #c2410c;
+  --mark-switch: #9a5410;
+  --mark-wait: #5c5c66;
+  --mark-stop: #c4312a;
+  --mark-flow: #3d4cb8;
+  --mark-mail: #0b7a56;
+  --mark-ssh: #0e7a4e;
+  --mark-sql: #1d5f99;
+  --mark-ai: #8a3dae;
+  --mark-reply: #0a6b62;
+  --mark-approve: #0b7a56;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #111215;
+  --surface: #18191d;
+  --sunken: #0e0f12;
+  --field: #0f1013;
+  --ink: #e9e7e3;
+  --muted: #8e8e98;
+  --line: #26272d;
+  --line-strong: #393a43;
+  --ember: #ff6224;
+  --ok: #3cc38f;
+  --bad: #f2695c;
+  --warn: #efae3a;
+  --nav: #0c0d10;
+  --nav-ink: #e9e7e3;
+  --nav-muted: #7d7d87;
+  --nav-line: #1f2025;
+  --dots: #2c2d34;
+  --mark-http: #ff7a45;
+  --mark-code: #9aa6ff;
+  --mark-set: #f0b429;
+  --mark-filter: #c4a6ff;
+  --mark-map: #5ddec8;
+  --mark-merge: #7eb6f0;
+  --mark-loop: #ff8a4c;
+  --mark-switch: #f0b429;
+  --mark-wait: #b7b7c2;
+  --mark-stop: #ff8d84;
+  --mark-flow: #9aa6ff;
+  --mark-mail: #5ddec0;
+  --mark-ssh: #7ddea8;
+  --mark-sql: #8ec4f5;
+  --mark-ai: #e2a0ff;
+  --mark-reply: #7ddec8;
+  --mark-approve: #5ddec0;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-field: var(--field);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ember: var(--ember);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --color-warn: var(--warn);
+  --color-nav: var(--nav);
+  --color-nav-ink: var(--nav-ink);
+  --color-nav-muted: var(--nav-muted);
+  --color-nav-line: var(--nav-line);
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--ember) 30%, transparent);
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-[13px] font-medium whitespace-nowrap text-ink transition-colors hover:bg-sunken disabled:cursor-default disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-ember bg-ember text-white hover:bg-ember hover:brightness-110;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent text-muted hover:bg-sunken hover:text-ink;
+  }
+  .btn-danger {
+    @apply border-bad/40 bg-transparent text-bad hover:bg-bad/10;
+  }
+  .btn-sm {
+    @apply h-7 px-2.5 text-xs;
+  }
+  .field {
+    @apply block h-8 w-full min-w-0 rounded-md border border-line-strong bg-field px-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-ember focus:ring-2 focus:ring-ember/20;
+  }
+  textarea.field {
+    @apply h-auto py-2 leading-relaxed;
+  }
+  input[type="file"].field {
+    @apply h-auto py-1.5 text-xs file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-sunken file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-ink;
+  }
+  .label {
+    @apply text-xs font-medium text-ink/80;
+  }
+  .hint {
+    @apply text-xs leading-relaxed text-muted;
+  }
+  .eyebrow {
+    @apply font-mono text-[10.5px] font-medium tracking-[0.09em] text-muted uppercase;
+  }
+  .panel {
+    @apply rounded-lg border border-line bg-surface;
+  }
+  .panel-head {
+    @apply flex h-10 items-center justify-between gap-3 border-b border-line px-4;
+  }
+  .panel-title {
+    @apply text-[13px] font-semibold;
+  }
+  .code {
+    @apply overflow-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-relaxed;
+  }
+  .segmented {
+    @apply inline-flex h-8 items-center gap-0.5 rounded-md border border-line bg-sunken p-0.5;
+  }
+  .segmented > * {
+    @apply inline-flex h-full cursor-pointer items-center rounded px-2.5 text-xs font-medium text-muted transition-colors hover:text-ink;
+  }
+  .segmented > [data-active="true"] {
+    @apply bg-surface text-ink shadow-sm ring-1 ring-line;
+  }
+  .token {
+    @apply inline-flex cursor-pointer items-center rounded border border-ember/25 bg-ember/8 px-1.5 py-0.5 font-mono text-[11px] text-ember hover:bg-ember/15;
+  }
+  .notice {
+    @apply rounded-md border px-3 py-2 text-[13px];
+  }
+  .notice-ok {
+    @apply border-ok/30 bg-ok/10 text-ok;
+  }
+  .notice-bad {
+    @apply border-bad/30 bg-bad/10 text-bad;
+  }
+  .notice-warn {
+    @apply border-warn/30 bg-warn/10 text-warn;
+  }
+}
+
+.canvas-dots {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dots) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.react-flow {
+  --xy-background-color: var(--bg);
+  --xy-background-pattern-dots-color: var(--dots);
+  --xy-edge-label-background-color: var(--surface);
+  --xy-edge-label-color: var(--muted);
+  --xy-connectionline-stroke: var(--ember);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--sunken);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-color-hover: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  --xy-controls-box-shadow: none;
+  --xy-attribution-background-color: transparent;
+}
+
+.react-flow__controls {
+  @apply overflow-hidden rounded-md border border-line;
+}
+
+.react-flow__attribution a {
+  color: var(--muted);
+}
+
+.react-flow__edge-textbg {
+  rx: 4;
+}
+
+@keyframes pulse-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.pulse-dot {
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}

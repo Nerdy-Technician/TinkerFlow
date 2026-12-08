@@ -1,0 +1,494 @@
+import { createHash, randomBytes } from "node:crypto";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { openSecret, sealSecret, toRunAuth, withTokens, type AuthConfig } from "../credentials/store";
+import { getDb, getSql } from "../db/client";
+import { approvals, credentials, integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflows } from "../db/schema";
+import { completeAi } from "../runner/ai";
+import { executeRun, type RunEdge, type RunResult } from "../runner/execute";
+import { fetchUnseenMail } from "../runner/imap";
+import { isCronDue } from "../runner/schedule";
+import { sendSmtp } from "../runner/smtp";
+import { postWebhook } from "../runner/webhook";
+import { assertRequestAllowed } from "../runner/ssrf";
+import { runSql } from "../runner/sql";
+import { runSsh } from "../runner/ssh";
+import { getSettings } from "../settings/store";
+import { resolvePublicUrl } from "../settings/public-url";
+import { deleteRecord, readRecord, writeRecord } from "../data/records";
+import { parseWorkerLabels } from "./pools";
+import { loadRunVariables } from "../variables/store";
+import { overlayTenantVariables } from "../variables/tenant";
+import { sendGelf } from "./gelf";
+import { sendFailureChannel } from "./notify";
+import { insertRunsForWorkflow } from "./queue";
+
+export async function claimNextRunId(labels = parseWorkerLabels(process.env.WORKER_LABELS)): Promise<string | null> {
+  const sql = getSql();
+  const pool = labels.labels;
+  return sql.begin(async (tx) => {
+    const rows = await tx<{ id: string }[]>`
+      SELECT r.id FROM runs r
+      JOIN workflows w ON w.id = r.workflow_id
+      WHERE r.status = 'queued'
+        AND (
+          w.max_concurrent = 0
+          OR (
+            SELECT count(*) FROM runs active
+            WHERE active.workflow_id = r.workflow_id AND active.status = 'running'
+          ) < w.max_concurrent
+        )
+        AND (
+          ${labels.any}::boolean
+          OR (
+            ${labels.central}::boolean
+            AND coalesce(w.worker_label, '') = ''
+            AND NOT EXISTS (
+              SELECT 1 FROM workflow_steps s
+              WHERE s.workflow_id = w.id AND coalesce(s.worker_label, '') <> ''
+            )
+          )
+          OR (
+            NOT ${labels.central}::boolean
+            AND (coalesce(w.worker_label, '') = '' OR coalesce(w.worker_label, '') = ANY(${pool}))
+            AND NOT EXISTS (
+              SELECT 1 FROM workflow_steps s
+              WHERE s.workflow_id = w.id
+                AND coalesce(s.worker_label, '') <> ''
+                AND NOT (coalesce(s.worker_label, '') = ANY(${pool}))
+            )
+            AND (
+              coalesce(w.worker_label, '') <> ''
+              OR EXISTS (
+                SELECT 1 FROM workflow_steps s
+                WHERE s.workflow_id = w.id AND coalesce(s.worker_label, '') <> ''
+              )
+            )
+          )
+        )
+      ORDER BY r.created_at
+      FOR UPDATE OF r SKIP LOCKED
+      LIMIT 1
+    `;
+    const id = rows[0]?.id;
+    if (!id) return null;
+    await tx`UPDATE runs SET status = 'running', started_at = now() WHERE id = ${id}`;
+    return id;
+  });
+}
+
+export async function processClaimedRun(runId: string): Promise<void> {
+  const db = getDb();
+  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  if (!run) return;
+  let result: RunResult;
+  try {
+    result = await executeWorkflow(run.workflowId, (run.triggerPayload ?? {}) as { body?: unknown }, 0, runId);
+  } catch (error) {
+    await finish(runId, "failed", error instanceof Error ? error.message : "Run failed", []);
+    return;
+  }
+  await finish(runId, result.status, result.error, result.steps, result.waitKey);
+}
+
+async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, depth: number, runId?: string): Promise<RunResult> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      stepKey: workflowSteps.stepKey,
+      kind: workflowSteps.kind,
+      config: workflowSteps.config,
+      credentialId: workflowSteps.credentialId,
+      retries: workflowSteps.retries,
+      timeoutMs: workflowSteps.timeoutMs,
+      continueOnError: workflowSteps.continueOnError,
+      paginate: workflowSteps.paginate,
+      pageStyle: workflowSteps.pageStyle,
+      pageLimit: workflowSteps.pageLimit,
+      pageSize: workflowSteps.pageSize,
+      pageParam: workflowSteps.pageParam,
+      pinned: workflowSteps.pinned,
+      inputTemplate: workflowSteps.inputTemplate,
+      method: operations.method,
+      path: operations.path,
+      integrationId: integrations.id,
+      baseUrl: integrations.baseUrl,
+      allowPrivateNetwork: integrations.allowPrivateNetwork,
+      ratePerSecond: integrations.ratePerSecond,
+      authType: integrations.authType,
+      authConfig: integrations.authConfig,
+      secretCiphertext: integrations.secretCiphertext,
+    })
+    .from(workflowSteps)
+    .leftJoin(operations, eq(workflowSteps.operationId, operations.id))
+    .leftJoin(integrations, eq(operations.integrationId, integrations.id))
+    .where(eq(workflowSteps.workflowId, workflowId))
+    .orderBy(asc(workflowSteps.position));
+  const edges = await db.select().from(workflowEdges).where(eq(workflowEdges.workflowId, workflowId));
+  const [runRow] = runId ? await db.select().from(runs).where(eq(runs.id, runId)) : [];
+  const credentialIds = rows
+    .flatMap((row) => [row.credentialId, (row.config as { credentialId?: string } | null)?.credentialId])
+    .filter((id): id is string => Boolean(id));
+  const credentialRows = credentialIds.length > 0 ? await db.select().from(credentials).where(inArray(credentials.id, credentialIds)) : [];
+  const credentialById = new Map(credentialRows.map((row) => [row.id, row]));
+  const integrationIds = rows.map((row) => row.integrationId).filter((id): id is string => Boolean(id));
+  const tenantCredentialRows =
+    runRow?.tenantId && integrationIds.length > 0
+      ? await db.select().from(credentials).where(and(eq(credentials.tenantId, runRow.tenantId), inArray(credentials.integrationId, integrationIds)))
+      : [];
+  const decisions: Record<string, "approved" | "rejected"> = {};
+  if (runId) {
+    const decided = await db.select().from(approvals).where(eq(approvals.runId, runId));
+    for (const row of decided) {
+      if (row.status === "approved" || row.status === "rejected") decisions[row.stepKey] = row.status;
+    }
+  }
+  const loaded = await loadRunVariables();
+  const vars = loaded.vars;
+  const secretValues = loaded.secretValues;
+  if (runRow?.tenantId) await overlayTenantVariables(runRow.tenantId, vars, secretValues);
+  const seed = (runRow?.seed ?? undefined) as Record<string, { json: unknown }> | undefined;
+  if (rows.some((row) => (row.kind ?? "action") === "action" && !row.baseUrl)) {
+    return { status: "failed", error: "An integration is missing its base URL", steps: [] };
+  }
+  return executeRun({
+    trigger,
+    vars,
+    secretValues,
+    fetch,
+    depth,
+    seed,
+    startAt: runRow?.startStep || undefined,
+    done: seed ? Object.keys(seed) : undefined,
+    decisions,
+    onTokens: async (integrationId, tokens) => {
+      const [row] = await db.select({ secretCiphertext: integrations.secretCiphertext }).from(integrations).where(eq(integrations.id, integrationId));
+      await db
+        .update(integrations)
+        .set({ secretCiphertext: sealSecret(withTokens(openSecret(row?.secretCiphertext ?? null), tokens)), updatedAt: new Date() })
+        .where(eq(integrations.id, integrationId));
+    },
+    runWorkflow: (id, input, nextDepth) => executeWorkflow(id, { body: input }, nextDepth).then((result) => {
+      if (result.status === "failed") throw new Error(result.error ?? "The workflow failed.");
+      return Object.fromEntries(result.steps.map((step) => [step.key, step.json]));
+    }),
+    store: async ({ op, key, value }) => {
+      const tenantId = runRow?.tenantId ?? null;
+      if (op === "delete") {
+        await deleteRecord(tenantId, key);
+        return { key, deleted: true };
+      }
+      if (op === "set") {
+        await writeRecord(tenantId, key, value);
+        return { key, value };
+      }
+      return { key, value: await readRecord(tenantId, key) };
+    },
+    sendEmail: async ({ to, subject, text, credentialId }) => {
+      const credential = credentialById.get(credentialId ?? "");
+      if (!credential) throw new Error("Choose an email credential.");
+      const config = (credential.authConfig ?? {}) as { host?: string; port?: number; secure?: boolean; username?: string; from?: string; allowPrivateNetwork?: boolean };
+      const secret = openSecret(credential.secretCiphertext);
+      await sendSmtp({
+        host: config.host ?? "",
+        port: Number(config.port) || 587,
+        secure: Boolean(config.secure),
+        username: config.username ?? "",
+        password: secret.password ?? "",
+        from: config.from ?? config.username ?? "",
+        to,
+        subject,
+        text,
+        allowPrivateNetwork: config.allowPrivateNetwork === true,
+      });
+    },
+    sendWebhook: async ({ credentialId, title, text }) => {
+      const credential = credentialById.get(credentialId);
+      if (!credential || credential.authType !== "webhook") throw new Error("Choose a webhook.");
+      const provider = String((credential.authConfig as { provider?: string } | null)?.provider ?? "generic");
+      const url = openSecret(credential.secretCiphertext).url ?? "";
+      if (!url) throw new Error("That webhook has no URL.");
+      await assertRequestAllowed({ requestUrl: url, baseUrl: new URL(url).origin, allowPrivateNetwork: false });
+      await postWebhook(provider, url, { title, text });
+    },
+    runSsh,
+    querySql: (query) => runSql(query),
+    completeAi: async (prompt) => {
+      const settings = await getSettings();
+      return completeAi({ ...prompt, apiKey: prompt.apiKey || process.env.ANTHROPIC_API_KEY || "", model: prompt.model || settings.aiModel || process.env.AI_MODEL || "claude-haiku-4-5" });
+    },
+    onResponse: runId
+      ? async ({ status, body }) => {
+          const text = typeof body === "string" ? body : JSON.stringify(body);
+          await getDb().update(runs).set({ responseStatus: status, responseBody: text.slice(0, 256_000) }).where(eq(runs.id, runId));
+        }
+      : undefined,
+    edges: edges.map((edge) => ({
+      from: edge.fromKey,
+      to: edge.toKey,
+      on: edge.onStatus as RunEdge["on"],
+      port: edge.port,
+      condition: (edge.condition ?? null) as RunEdge["condition"],
+    })),
+    steps: rows.map((row) => {
+      const credential = row.credentialId ? credentialById.get(row.credentialId) : tenantCredentialRows.find((item) => item.integrationId === row.integrationId);
+      const secret = openSecret(credential?.secretCiphertext ?? null);
+      const authType = credential?.authType ?? row.authType ?? "none";
+      const authConfig = (credential?.authConfig ?? row.authConfig ?? {}) as AuthConfig;
+      const authSecret = credential ? secret : openSecret(row.secretCiphertext);
+      return {
+        key: row.stepKey,
+        kind: row.kind,
+        method: row.method ?? "",
+        path: row.path ?? "",
+        inputTemplate: row.inputTemplate,
+        config: { ...((credential?.authConfig ?? {}) as Record<string, unknown>), ...((row.config ?? {}) as Record<string, unknown>), credentialId: row.credentialId ?? "" },
+        retries: row.retries,
+        timeoutMs: row.timeoutMs,
+        continueOnError: row.continueOnError,
+        paginate: row.paginate,
+        pageStyle: (row.pageStyle as "link" | "page" | "offset" | "cursor") || "link",
+        pageLimit: row.pageLimit,
+        pageSize: row.pageSize,
+        pageParam: row.pageParam,
+        pinned: row.pinned == null ? undefined : row.pinned,
+        secret,
+        integration: row.integrationId
+          ? {
+              id: row.integrationId,
+              baseUrl: row.baseUrl ?? "",
+              allowPrivateNetwork: row.allowPrivateNetwork ?? false,
+              ratePerSecond: row.ratePerSecond ?? 0,
+              auth: toRunAuth(authType, authConfig, authSecret),
+            }
+          : null,
+      };
+    }),
+  });
+}
+
+async function finish(
+  runId: string,
+  status: "succeeded" | "failed" | "waiting",
+  error: string | null,
+  steps: {
+    key: string;
+    status: string;
+    request: unknown;
+    responseStatus: number | null;
+    responseBody: string | null;
+    json?: unknown;
+    error: string | null;
+    durationMs?: number;
+  }[],
+  waitKey?: string,
+) {
+  const db = getDb();
+  if (steps.length > 0) {
+    await db.insert(runSteps).values(
+      steps.map((step, position) => ({
+        runId,
+        position,
+        stepKey: step.key,
+        status: step.status,
+        requestRedacted: step.request,
+        responseStatus: step.responseStatus,
+        responseBody: step.responseBody,
+        error: step.error,
+        durationMs: step.durationMs ?? null,
+        output: step.json === undefined ? null : step.json,
+      })),
+    );
+  }
+  if (status === "waiting" && waitKey) {
+    await db.update(runs).set({ status: "waiting", error: null, finishedAt: null }).where(eq(runs.id, runId));
+    await ensureApproval(runId, waitKey).catch((failure: unknown) => console.error("approval failed", failure));
+    return;
+  }
+  await db
+    .update(runs)
+    .set({ status, error, finishedAt: new Date() })
+    .where(eq(runs.id, runId));
+  const settings = await getSettings();
+  if (settings.gelfUrl) {
+    sendGelf(settings.gelfUrl, { short_message: `run ${status}`, level: status === "failed" ? 3 : 6, run: runId, status }).catch((failure: unknown) => console.error("gelf failed", failure));
+  }
+  if (status === "failed") await afterFailure(runId, error).catch((failure: unknown) => console.error("failure hook failed", failure));
+}
+
+async function ensureApproval(runId: string, stepKey: string) {
+  const db = getDb();
+  const pending = await db.select().from(approvals).where(and(eq(approvals.runId, runId), eq(approvals.stepKey, stepKey), eq(approvals.status, "pending")));
+  if (pending.length > 0) return;
+  const token = randomBytes(24).toString("base64url");
+  await db.insert(approvals).values({ runId, stepKey, token, status: "pending" });
+  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  if (!run) return;
+  const [step] = await db.select().from(workflowSteps).where(and(eq(workflowSteps.workflowId, run.workflowId), eq(workflowSteps.stepKey, stepKey)));
+  const config = (step?.config ?? {}) as { to?: string; credentialId?: string };
+  if (!config.to) return;
+  const settings = await getSettings();
+  const link = `${resolvePublicUrl(settings.publicUrl)}/a/${token}`;
+  const [credential] = await db.select().from(credentials).where(eq(credentials.id, config.credentialId || settings.failureNotifyCredentialId));
+  if (!credential || credential.authType !== "smtp") return;
+  const mail = (credential.authConfig ?? {}) as { host?: string; port?: number; secure?: boolean; username?: string; from?: string };
+  const secret = openSecret(credential.secretCiphertext);
+  await sendSmtp({
+    host: mail.host ?? "",
+    port: Number(mail.port) || 587,
+    secure: Boolean(mail.secure),
+    username: mail.username ?? "",
+    password: secret.password ?? "",
+    from: mail.from ?? mail.username ?? "",
+    to: config.to,
+    subject: "TinkerFlow approval",
+    text: `A workflow is waiting for approval.\n${link}\nOpen the link to approve or reject.`,
+  });
+}
+
+async function afterFailure(runId: string, error: string | null) {
+  const db = getDb();
+  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  if (!run || run.source === "error") return;
+  const [workflow] = await db.select().from(workflows).where(eq(workflows.id, run.workflowId));
+  const listeners = await db.select().from(workflows).where(eq(workflows.triggerType, "error"));
+  for (const listener of listeners) {
+    if (listener.id === run.workflowId) continue;
+    await insertRunsForWorkflow(listener.id, { body: { workflowId: run.workflowId, workflowName: workflow?.name ?? "", runId, error } }, "error");
+  }
+  const settings = await getSettings();
+  if (!settings.failureNotifyEmail || !settings.failureNotifyCredentialId) return;
+  const [credential] = await db.select().from(credentials).where(eq(credentials.id, settings.failureNotifyCredentialId));
+  if (!credential || credential.authType !== "smtp") return;
+  const config = (credential.authConfig ?? {}) as { host?: string; port?: number; secure?: boolean; username?: string; from?: string };
+  const secret = openSecret(credential.secretCiphertext);
+  await sendSmtp({
+    host: config.host ?? "",
+    port: Number(config.port) || 587,
+    secure: Boolean(config.secure),
+    username: config.username ?? "",
+    password: secret.password ?? "",
+    from: config.from ?? config.username ?? "",
+    to: settings.failureNotifyEmail,
+    subject: `TinkerFlow run failed: ${workflow?.name ?? run.workflowId}`,
+    text: `${workflow?.name ?? "A workflow"} failed.\nRun ${runId}\n${error ?? "No error message."}`,
+  });
+  if (settings.failureChannel && settings.failureChannelUrl) {
+    await sendFailureChannel(settings.failureChannel, settings.failureChannelUrl, `${workflow?.name ?? "A workflow"} failed.\nRun ${runId}\n${error ?? "No error message."}`);
+  }
+}
+
+export async function enqueueDueCrons(now = new Date()): Promise<number> {
+  const db = getDb();
+  const scheduled = await db.select().from(workflows).where(eq(workflows.triggerType, "cron"));
+  let queued = 0;
+  for (const workflow of scheduled) {
+    if (!workflow.cron || !isCronDue(workflow.cron, now, workflow.lastFiredAt)) continue;
+    await insertRunsForWorkflow(workflow.id, { body: { firedAt: now.toISOString() } });
+    await db.update(workflows).set({ lastFiredAt: now }).where(eq(workflows.id, workflow.id));
+    queued += 1;
+  }
+  return queued;
+}
+
+export async function enqueueDuePolls(now = new Date()): Promise<number> {
+  const db = getDb();
+  const polled = await db.select().from(workflows).where(eq(workflows.triggerType, "poll"));
+  let queued = 0;
+  for (const workflow of polled) {
+    const interval = Math.max(60, workflow.pollIntervalSeconds || 300) * 1000;
+    if (workflow.lastFiredAt && now.getTime() - workflow.lastFiredAt.getTime() < interval) continue;
+    let body: unknown = { firedAt: now.toISOString() };
+    if (workflow.pollOperationId) {
+      try {
+        body = await probeOperation(workflow.pollOperationId);
+      } catch (error) {
+        console.error("poll failed", workflow.name, error instanceof Error ? error.message : error);
+        await db.update(workflows).set({ lastFiredAt: now }).where(eq(workflows.id, workflow.id));
+        continue;
+      }
+      const cursor = createHash("sha256").update(JSON.stringify(body)).digest("hex");
+      if (cursor === workflow.pollCursor) {
+        await db.update(workflows).set({ lastFiredAt: now }).where(eq(workflows.id, workflow.id));
+        continue;
+      }
+      await db.update(workflows).set({ pollCursor: cursor }).where(eq(workflows.id, workflow.id));
+    }
+    await insertRunsForWorkflow(workflow.id, { body });
+    await db.update(workflows).set({ lastFiredAt: now }).where(eq(workflows.id, workflow.id));
+    queued += 1;
+  }
+  return queued;
+}
+
+export async function enqueueDueMail(now = new Date()): Promise<number> {
+  const db = getDb();
+  const watched = await db.select().from(workflows).where(eq(workflows.triggerType, "imap"));
+  let queued = 0;
+  for (const workflow of watched) {
+    const interval = Math.max(60, workflow.pollIntervalSeconds || 60) * 1000;
+    if (workflow.lastFiredAt && now.getTime() - workflow.lastFiredAt.getTime() < interval) continue;
+    await db.update(workflows).set({ lastFiredAt: now }).where(eq(workflows.id, workflow.id));
+    if (!workflow.imapCredentialId) continue;
+    const [credential] = await db.select().from(credentials).where(eq(credentials.id, workflow.imapCredentialId));
+    if (!credential) continue;
+    const config = (credential.authConfig ?? {}) as { host?: string; port?: number; username?: string; mailbox?: string; allowPrivateNetwork?: boolean };
+    const secret = openSecret(credential.secretCiphertext);
+    const messages = await fetchUnseenMail({
+      host: config.host ?? "",
+      port: Number(config.port) || 993,
+      secure: true,
+      username: config.username ?? "",
+      password: secret.password ?? "",
+      mailbox: config.mailbox ?? "INBOX",
+      allowPrivateNetwork: config.allowPrivateNetwork === true,
+    }).catch((error: unknown) => {
+      console.error("imap failed", workflow.name, error instanceof Error ? error.message : error);
+      return [];
+    });
+    for (const message of messages) {
+      await insertRunsForWorkflow(workflow.id, { body: message });
+      queued += 1;
+    }
+  }
+  return queued;
+}
+
+async function probeOperation(operationId: string): Promise<unknown> {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      method: operations.method,
+      path: operations.path,
+      integrationId: integrations.id,
+      baseUrl: integrations.baseUrl,
+      allowPrivateNetwork: integrations.allowPrivateNetwork,
+      authType: integrations.authType,
+      authConfig: integrations.authConfig,
+      secretCiphertext: integrations.secretCiphertext,
+    })
+    .from(operations)
+    .innerJoin(integrations, eq(operations.integrationId, integrations.id))
+    .where(eq(operations.id, operationId));
+  if (!row?.baseUrl) throw new Error("The polled action has no server.");
+  const result = await executeRun({
+    trigger: { body: {} },
+    fetch,
+    steps: [
+      {
+        key: "poll",
+        kind: "action",
+        method: row.method,
+        path: row.path,
+        inputTemplate: {},
+        integration: {
+          id: row.integrationId,
+          baseUrl: row.baseUrl,
+          allowPrivateNetwork: row.allowPrivateNetwork,
+          auth: toRunAuth(row.authType, (row.authConfig ?? {}) as AuthConfig, openSecret(row.secretCiphertext)),
+        },
+      },
+    ],
+  });
+  if (result.status === "failed") throw new Error(result.error ?? "The polled action failed.");
+  return result.steps[0]?.json ?? null;
+}

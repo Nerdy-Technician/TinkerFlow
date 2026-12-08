@@ -1,0 +1,56 @@
+# TinkerFlow
+
+Self-hosted workflow bench. Upload an OpenAPI 3 or Swagger 2 file, store a credential for that API, and call the operations in order. Sign in with email and password. The first successful sign-in creates the account. OIDC appears when the identity provider variables are set.
+
+## Run locally
+
+```bash
+docker compose up postgres -d
+cp .env.example .env
+# Put a real AUTH_SECRET and a 32-byte base64 CREDENTIALS_KEY in .env
+npm run db:migrate
+npm run dev
+npm run worker
+```
+
+Open http://localhost:3000. The worker has to be running or queued runs stay queued.
+
+`CREDENTIALS_KEY` is `openssl rand -base64 32`. It encrypts integration secrets. Losing it makes saved credentials unreadable.
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+Web on port 3000, worker beside it, Postgres on 5432. The web process and the worker also apply migrations when they start, so an upgrade does not depend on remembering `npm run db:migrate`.
+
+A worker with no `WORKER_LABELS` runs workflows whose pool is blank. Set `WORKER_LABELS=acme` on a worker inside a customer's network, and set that workflow's worker pool to `acme`. `WORKER_LABELS=*` takes every pool. A step can name a pool as well. The worker that claims the run has to have every pool the workflow and its steps name, because a run stays on one worker.
+
+## Sign-in
+
+Local email and password, optional OIDC (`AUTH_OIDC_*`), and optional LDAP (`LDAP_*`, see `.env.example`). LDAP binds with the service account, finds exactly one user with the filter, then binds as that user to check the password.
+
+## Workflows
+
+Steps sit on a canvas and are joined by links. A link fires when its source step succeeds, fails, or either, and can carry a condition such as `{{steps.get.json.state}}` equals `open`. Each step runs at most once per run. A failed step with no failure link fails the run. Workflows saved before links existed run as a straight line.
+
+## App credentials
+
+None, API key, HTTP basic, bearer, OAuth client credentials, or OAuth sign-in (authorization code with PKCE). For OAuth sign-in, register `AUTH_URL/api/oauth/callback` with the provider, save the credential, then press Connect. The worker refreshes tokens near expiry and saves the new ones.
+
+## Data between runs
+
+A Store step gets, sets, or deletes a key. The key is kept per tenant when the run is for a tenant, and globally otherwise. A later step reads `{{steps.save.json.value}}`. Use it for tickets already handled, dedupe, and cursors.
+
+## Tenant variables
+
+A tenant can name a parent. The parent's variables apply first. The child overrides the same name. Workspace variables sit underneath both.
+
+## Forms
+
+A form field can be a dropdown. List choices one per line (`value|Label`), or point the field at a GET action. Label and value paths read each item and default to `name` and `id`.
+
+## Not in this version
+
+Two-factor sign-in, external secret stores, git sync between environments, a Helm chart, actions built without an OpenAPI file, Postman and GraphQL import, and a remote shared app catalog.
