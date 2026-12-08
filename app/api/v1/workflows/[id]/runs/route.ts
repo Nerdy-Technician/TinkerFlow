@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { requireApiToken } from "@/lib/api/guard";
-import { scopeAllows } from "@/lib/auth/scope";
+import { workflowVisible } from "@/lib/auth/scope";
 import { getDb } from "@/lib/db/client";
 import { workflows } from "@/lib/db/schema";
 import { insertRunsForWorkflow } from "@/lib/runs/queue";
@@ -10,7 +10,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (caller instanceof Response) return caller;
   const { id } = await context.params;
   const [workflow] = await getDb().select().from(workflows).where(eq(workflows.id, id));
-  if (!workflow || !scopeAllows(caller.scope, workflow.tenantId)) return Response.json({ error: "Unknown workflow" }, { status: 404 });
+  if (!workflow || !workflowVisible(caller.scope, workflow)) return Response.json({ error: "Unknown workflow" }, { status: 404 });
   // A token tied to one tenant only starts runs for that tenant, never runs with the MSP's own credentials.
   if (caller.token.tenantId && workflow.tenantMode === "none") return Response.json({ error: "This token is tied to a tenant, and this workflow doesn't run per tenant." }, { status: 403 });
   let body: unknown = {};

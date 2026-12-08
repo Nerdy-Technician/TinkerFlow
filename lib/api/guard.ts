@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { asRole, hasRole, type Role } from "../auth/roles";
-import { getScope, type Scope } from "../auth/scope";
+import { getScope, tokenScope, type Scope } from "../auth/scope";
 import { getDb } from "../db/client";
 import { apiTokens, users } from "../db/schema";
 
@@ -46,6 +46,8 @@ export async function requireApiToken(request: Request, need: TokenScope): Promi
   const refused = checkToken({ scope: row.scope, expiresAt: row.expiresAt, ownerDisabled: Boolean(owner?.disabledAt), ownerRole }, need, new Date());
   if (refused) return Response.json({ error: refused }, { status: refused === "This token expired." ? 401 : 403 });
   await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.id));
-  const scope: Scope = row.tenantId ? { all: false, tenantIds: [row.tenantId] } : owner ? await getScope({ id: owner.id, role: ownerRole ?? "viewer" }) : { all: true };
+  const ownerScope: Scope = owner ? await getScope({ id: owner.id, role: ownerRole ?? "viewer" }) : { all: true };
+  const scope = tokenScope(row.tenantId, ownerScope);
+  if (!scope) return Response.json({ error: "This token's user no longer has access to its tenant." }, { status: 403 });
   return { token: row, scope };
 }
