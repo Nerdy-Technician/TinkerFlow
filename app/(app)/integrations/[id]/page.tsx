@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditMailForm } from "@/components/mail-forms";
@@ -38,7 +38,7 @@ export default async function IntegrationPage({
   const db = getDb();
   const [integration] = await db.select().from(integrations).where(eq(integrations.id, id));
   if (!integration) notFound();
-  const rows = await db.select().from(operations).where(eq(operations.integrationId, id)).orderBy(asc(operations.path), asc(operations.method));
+  const rows = await db.select().from(operations).where(eq(operations.integrationId, id)).orderBy(desc(operations.featured), asc(operations.path), asc(operations.method));
   const scope = await getScope(user);
   const extra = await db
     .select({ id: credentials.id, name: credentials.name, authType: credentials.authType })
@@ -191,6 +191,9 @@ export default async function IntegrationPage({
                 summary: operation.summary,
                 operationId: operation.operationId,
                 hidden: operation.hidden,
+                label: operation.label,
+                description: operation.description,
+                featured: operation.featured,
               }))}
             />
           </div>

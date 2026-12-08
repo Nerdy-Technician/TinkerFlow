@@ -13,6 +13,7 @@
     "keys:rotate": "tsx scripts/rotate-keys.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.13.0",
     "@apidevtools/swagger-parser": "^13.1.0",
     "@xyflow/react": "^13.0.3",
     "argon2": "^0.45.2",

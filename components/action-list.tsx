@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { describeActions } from "@/lib/actions/describe";
 import { hideNoisyOperations, setOperationHidden } from "@/lib/actions/integrations";
 import { Icon, MethodBadge } from "./ui";
 
-export type ActionRow = { id: string; method: string; path: string; summary: string; operationId: string; hidden?: boolean };
+export type ActionRow = { id: string; method: string; path: string; summary: string; operationId: string; hidden?: boolean; label?: string; description?: string; featured?: boolean };
 
 export function ActionList({ actions, integrationId, canEdit = false }: { actions: ActionRow[]; integrationId?: string; canEdit?: boolean }) {
   const [query, setQuery] = useState("");
@@ -18,7 +19,7 @@ export function ActionList({ actions, integrationId, canEdit = false }: { action
     if (visibility === "hidden" && !action.hidden) return false;
     if (method !== "all" && action.method.toUpperCase() !== method) return false;
     if (!needle) return true;
-    return `${action.path} ${action.summary} ${action.operationId}`.toLowerCase().includes(needle);
+    return `${action.path} ${action.summary} ${action.operationId} ${action.label ?? ""} ${action.description ?? ""}`.toLowerCase().includes(needle);
   });
 
   return (
@@ -54,6 +55,14 @@ export function ActionList({ actions, integrationId, canEdit = false }: { action
             </button>
           </form>
         ) : null}
+        {canEdit && integrationId && actions.some((action) => !action.hidden && !action.label) ? (
+          <form action={describeActions}>
+            <input type="hidden" name="id" value={integrationId} />
+            <button type="submit" className="btn btn-sm" title="Ask Claude to name and describe actions that have no name yet">
+              Name with AI
+            </button>
+          </form>
+        ) : null}
         <span className="ml-auto font-mono text-xs text-muted">
           {shown.length} / {actions.length}
         </span>
@@ -68,8 +77,20 @@ export function ActionList({ actions, integrationId, canEdit = false }: { action
                 <button type="button" className={`grid w-full grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 border-b border-line px-4 py-2 text-left ${active ? "bg-ember/10" : "hover:bg-sunken/50"}`} onClick={() => setSelectedId(action.id)}>
                   <MethodBadge method={action.method} />
                   <span className="min-w-0">
-                    <span className="block truncate font-mono text-xs">{action.path}</span>
-                    <span className="block truncate text-xs text-muted">{action.summary || action.operationId}</span>
+                    {action.label ? (
+                      <>
+                        <span className="flex items-center gap-1.5 truncate text-xs font-medium">
+                          {action.label}
+                          {action.featured ? <span className="font-mono text-[9.5px] text-ember">featured</span> : null}
+                        </span>
+                        <span className="block truncate font-mono text-[11px] text-muted">{action.path}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="block truncate font-mono text-xs">{action.path}</span>
+                        <span className="block truncate text-xs text-muted">{action.summary || action.operationId}</span>
+                      </>
+                    )}
                   </span>
                 </button>
               </li>
