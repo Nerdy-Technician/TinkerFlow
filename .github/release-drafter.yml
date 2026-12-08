@@ -1,0 +1,75 @@
+# Release Drafter keeps one draft release up to date as pull requests merge into master.
+# Nothing is published until you publish the draft on GitHub; publishing creates the tag
+# and builds the Docker image (.github/workflows/docker.yml).
+#
+# Releases are prereleases while TinkerFlow is in beta. The first is v1.0.0-Beta, set by
+# the NEXT_VERSION repository variable (Settings → Secrets and variables → Actions →
+# Variables). After that, drafts count up: v1.0.0-Beta.1, v1.0.0-Beta.2, … Set
+# NEXT_VERSION again to choose a different version.
+name-template: "v$RESOLVED_VERSION"
+tag-template: "v$RESOLVED_VERSION"
+prerelease: true
+prerelease-identifier: "Beta"
+categories:
+  - title: "⚠️ Breaking changes"
+    semver-increment: major
+    when:
+      labels: ["breaking"]
+  - title: "🚀 Features"
+    semver-increment: minor
+    when:
+      labels: ["enhancement", "feature"]
+  - title: "🧩 Apps and packs"
+    semver-increment: minor
+    when:
+      labels: ["pack"]
+  - title: "🐛 Fixes"
+    when:
+      labels: ["bug", "fix"]
+  - title: "🔒 Security"
+    when:
+      labels: ["security"]
+  - title: "📚 Documentation"
+    when:
+      labels: ["documentation"]
+  - title: "📦 Dependencies"
+    when:
+      labels: ["dependencies"]
+  - title: "🧰 Maintenance"
+    when:
+      labels: ["ci", "github_actions", "docker", "chore"]
+  - type: "pre-exclude"
+    when:
+      label: "skip-changelog"
+  - type: "version-resolver"
+    semver-increment: "patch"
+change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
+change-title-escapes: '\<*_&'
+template: |
+  > [!WARNING]
+  > TinkerFlow is in beta. Back up your database before upgrading, and expect breaking changes between versions.
+
+  $CHANGES
+
+  ## Install or upgrade
+
+  ```bash
+  TINKERFLOW_IMAGE=ghcr.io/nerdy-technician/tinkerflow:$RESOLVED_VERSION docker compose up -d
+  ```
+
+  Images for `linux/amd64` and `linux/arm64`. See the [install guide](https://nerdy-technician.github.io/TinkerFlow/guide/getting-started).
+autolabeler:
+  - labels: ["documentation"]
+    files: ["docs/**", "*.md"]
+  - labels: ["ci"]
+    files: [".github/**"]
+  - labels: ["docker"]
+    files: ["Dockerfile", ".dockerignore", "docker-compose*.yml"]
+  - labels: ["pack"]
+    files: ["lib/packs/**", "lib/store/catalog.ts"]
+  - labels: ["bug"]
+    title: ["/^fix/i"]
+    branch: ["/^fix\\//"]
+  - labels: ["enhancement"]
+    title: ["/^(feat|add)/i"]
+    branch: ["/^feat(ure)?\\//"]

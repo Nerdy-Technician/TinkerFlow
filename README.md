@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://github.com/Nerdy-Technician/TinkerFlow/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nerdy-Technician/TinkerFlow/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/Nerdy-Technician/TinkerFlow/pkgs/container/tinkerflow"><img alt="Docker image" src="https://img.shields.io/badge/ghcr.io-tinkerflow-blue?logo=docker&logoColor=white"></a>
+  <a href="https://github.com/Nerdy-Technician/TinkerFlow/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Nerdy-Technician/TinkerFlow?include_prereleases&sort=semver"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-orange"></a>
   <img alt="Status: early development" src="https://img.shields.io/badge/status-early%20development-yellow">
 </p>
@@ -68,7 +69,7 @@ Open http://localhost:3000 and sign in with any email and password: the first ac
 > [!IMPORTANT]
 > Back up `CREDENTIALS_KEY`. It encrypts every saved credential, and without it they can't be read.
 
-To upgrade: `docker compose pull && docker compose up -d`. Migrations run automatically, but while TinkerFlow is in early development, back up the database first.
+Images are published for each [release](https://github.com/Nerdy-Technician/TinkerFlow/releases); set `TINKERFLOW_IMAGE` in `.env` to pin one. To upgrade: `docker compose pull && docker compose up -d`. Migrations run automatically, but while TinkerFlow is in early development, back up the database first.
 
 ## How it works
 

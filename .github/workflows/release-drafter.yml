@@ -1,0 +1,49 @@
+name: Release Drafter
+
+# Keeps a draft release up to date and labels pull requests for it. It only ever
+# writes a draft: nothing is tagged or published until you publish the draft.
+on:
+  push:
+    branches: [master, main]
+  # pull_request_target so pull requests from forks can be labelled too. It never checks
+  # out or runs the pull request's code.
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Update the draft release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # NEXT_VERSION pins the next version (the first one is 1.0.0-Beta). Once a release
+      # with that version is published, it's ignored and versions count up from there.
+      - name: Pinned version
+        id: pinned
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT: ${{ vars.NEXT_VERSION }}
+        run: |
+          if [ -n "$NEXT" ]; then
+            published=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq "[.[] | select(.draft == false and .tag_name == \"v$NEXT\")] | length")
+            if [ "$published" = "0" ]; then echo "version=$NEXT" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+        with:
+          version: ${{ steps.pinned.outputs.version }}
+
+  label:
+    name: Label the pull request
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: release-drafter/release-drafter/autolabeler@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
