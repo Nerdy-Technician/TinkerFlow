@@ -9,7 +9,13 @@ import { getSettings } from "../settings/store";
 import { decideExternalSignIn } from "../settings/values";
 import { authenticateLdap, ldapSettings } from "./ldap";
 import { ldaptsConnection } from "./ldap-client";
-import { clearLimit, hit, isLimited, LOGIN_LIMIT, LOGIN_WINDOW_MS } from "../security/limits";
+import {
+  clearLimit,
+  hit,
+  LOGIN_LIMIT,
+  LOGIN_WINDOW_MS,
+} from "../security/limits";
+import { LockedError, withLockout, type Limiter } from "./lockout";
 import { openSecret } from "../credentials/store";
 import { httpsPicture } from "./avatar";
 import { spendRecoveryCode, verifyTotp } from "./totp";
@@ -27,25 +33,53 @@ async function countUsers() {
   return Number(row?.value ?? 0);
 }
 
-// Ten failed sign-ins for one name in 15 minutes lock that name for the rest of the window.
-async function refuseIfLocked(login: string) {
-  if (await isLimited(`login:${login}`, LOGIN_LIMIT, LOGIN_WINDOW_MS)) throw new SignInRefused("locked");
+// Ten sign-in attempts for one name in 15 minutes without a full success lock that name for the rest of the window.
+function loginLimiter(source: string): Limiter {
+  return {
+    limit: LOGIN_LIMIT,
+    hit: (bucket) => hit(bucket, LOGIN_LIMIT, LOGIN_WINDOW_MS),
+    clear: clearLimit,
+    onLocked: (login) =>
+      recordAudit(login, "auth.locked", login, {
+        source,
+        minutes: LOGIN_WINDOW_MS / 60_000,
+      }),
+  };
 }
 
-async function countFailure(login: string, source: string) {
-  const result = await hit(`login:${login}`, LOGIN_LIMIT, LOGIN_WINDOW_MS);
-  if (result.hits === LOGIN_LIMIT) await recordAudit(login, "auth.locked", login, { source, minutes: LOGIN_WINDOW_MS / 60_000 });
+async function guarded<T>(
+  login: string,
+  source: string,
+  attempt: () => Promise<T | null>,
+): Promise<T | null> {
+  try {
+    return await withLockout(login, loginLimiter(source), attempt);
+  } catch (error) {
+    if (error instanceof LockedError) throw new SignInRefused("locked");
+    throw error;
+  }
 }
 
 async function markLogin(email: string, source: string) {
-  await getDb().update(users).set({ lastLoginAt: new Date() }).where(eq(users.email, email));
+  await getDb()
+    .update(users)
+    .set({ lastLoginAt: new Date() })
+    .where(eq(users.email, email));
   await recordAudit(email, "auth.sign_in", email, { source });
 }
 
-async function provisionExternal(input: { email: string; name?: string | null; source: "ldap" | "oidc"; picture?: string | null }): Promise<string | null> {
+async function provisionExternal(input: {
+  email: string;
+  name?: string | null;
+  source: "ldap" | "oidc";
+  picture?: string | null;
+}): Promise<string | null> {
   const email = input.email.trim().toLowerCase();
   const db = getDb();
-  const [existing] = await db.select().from(users).where(eq(users.email, email));
+  const [existing] = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, email));
   const decision = decideExternalSignIn({
     email,
     existing: existing ? { disabled: Boolean(existing.disabledAt) } : null,
@@ -53,15 +87,32 @@ async function provisionExternal(input: { email: string; name?: string | null; s
     settings: await getSettings(),
   });
   if (!decision.allow) {
-    await recordAudit(email, "auth.sign_in_refused", email, { source: input.source, reason: decision.reason });
+    await recordAudit(email, "auth.sign_in_refused", email, {
+      source: input.source,
+      reason: decision.reason,
+    });
     return decision.reason;
   }
   const picture = httpsPicture(input.picture);
   if (decision.create) {
-    await db.insert(users).values({ email, name: input.name ?? null, role: decision.create.role, authSource: input.source, avatarUrl: picture });
-    await recordAudit(email, "user.created", email, { source: input.source, role: decision.create.role });
+    await db
+      .insert(users)
+      .values({
+        email,
+        name: input.name ?? null,
+        role: decision.create.role,
+        authSource: input.source,
+        avatarUrl: picture,
+      });
+    await recordAudit(email, "user.created", email, {
+      source: input.source,
+      role: decision.create.role,
+    });
   } else if (picture) {
-    await db.update(users).set({ avatarUrl: picture }).where(eq(users.email, email));
+    await db
+      .update(users)
+      .set({ avatarUrl: picture })
+      .where(eq(users.email, email));
   }
   await markLogin(email, input.source);
   return null;
@@ -80,50 +131,71 @@ const providers: Provider[] = [
       const password = String(credentials?.password ?? "");
       if (!email || !password) return null;
       const login = email.trim().toLowerCase();
-      await refuseIfLocked(login);
-      const db = getDb();
-      const user = await signInOrBootstrap(
-        { email, password },
-        {
-          countUsers,
-          findByEmail: async (lookup) => {
-            const [row] = await db.select().from(users).where(eq(users.email, lookup));
-            if (!row?.passwordHash) return null;
-            return { email: row.email, passwordHash: row.passwordHash };
+      return guarded(login, "local", async () => {
+        const db = getDb();
+        const user = await signInOrBootstrap(
+          { email, password },
+          {
+            countUsers,
+            findByEmail: async (lookup) => {
+              const [row] = await db
+                .select()
+                .from(users)
+                .where(eq(users.email, lookup));
+              if (!row?.passwordHash) return null;
+              return { email: row.email, passwordHash: row.passwordHash };
+            },
+            createUser: async (created) => {
+              await db
+                .insert(users)
+                .values({
+                  email: created.email,
+                  passwordHash: created.passwordHash,
+                  role: "admin",
+                  authSource: "local",
+                });
+              await recordAudit(created.email, "user.created", created.email, {
+                source: "bootstrap",
+                role: "admin",
+              });
+              return created;
+            },
           },
-          createUser: async (created) => {
-            await db.insert(users).values({ email: created.email, passwordHash: created.passwordHash, role: "admin", authSource: "local" });
-            await recordAudit(created.email, "user.created", created.email, { source: "bootstrap", role: "admin" });
-            return created;
-          },
-        },
-      );
-      if (!user) {
-        await countFailure(login, "local");
-        return null;
-      }
-      await clearLimit(`login:${login}`);
-      const [row] = await db.select().from(users).where(eq(users.email, user.email));
-      if (!row || row.disabledAt) throw new SignInRefused("disabled");
-      const settings = await getSettings();
-      if (row.role !== "admin" && !settings.allowLocalSignIn) throw new SignInRefused("local_off");
-      if (row.role === "admin" && settings.blockLocalAdmins && process.env.TINKERFLOW_BREAK_GLASS !== "1") throw new SignInRefused("local_off");
-      if (row.totpEnabledAt && row.totpSecretCiphertext) {
-        const code = String(credentials?.code ?? "").trim();
-        if (!code) throw new SignInRefused("totp_required");
-        const secret = openSecret(row.totpSecretCiphertext).secret ?? "";
-        if (!verifyTotp(secret, code, Date.now())) {
-          const remaining = spendRecoveryCode(row.recoveryCodes ?? [], code);
-          if (!remaining) {
-            await countFailure(login, "local");
-            throw new SignInRefused("totp_wrong");
+        );
+        if (!user) return null;
+        const [row] = await db
+          .select()
+          .from(users)
+          .where(eq(users.email, user.email));
+        if (!row || row.disabledAt) throw new SignInRefused("disabled");
+        const settings = await getSettings();
+        if (row.role !== "admin" && !settings.allowLocalSignIn)
+          throw new SignInRefused("local_off");
+        if (
+          row.role === "admin" &&
+          settings.blockLocalAdmins &&
+          process.env.TINKERFLOW_BREAK_GLASS !== "1"
+        )
+          throw new SignInRefused("local_off");
+        if (row.totpEnabledAt && row.totpSecretCiphertext) {
+          const code = String(credentials?.code ?? "").trim();
+          if (!code) throw new SignInRefused("totp_required");
+          const secret = openSecret(row.totpSecretCiphertext).secret ?? "";
+          if (!verifyTotp(secret, code, Date.now())) {
+            const remaining = spendRecoveryCode(row.recoveryCodes ?? [], code);
+            if (!remaining) throw new SignInRefused("totp_wrong");
+            await db
+              .update(users)
+              .set({ recoveryCodes: remaining })
+              .where(eq(users.id, row.id));
+            await recordAudit(row.email, "auth.recovery_code_used", row.email, {
+              left: remaining.length,
+            });
           }
-          await db.update(users).set({ recoveryCodes: remaining }).where(eq(users.id, row.id));
-          await recordAudit(row.email, "auth.recovery_code_used", row.email, { left: remaining.length });
         }
-      }
-      await markLogin(user.email, "local");
-      return { id: user.email, email: user.email };
+        await markLogin(user.email, "local");
+        return { id: user.email, email: user.email };
+      });
     },
   }),
 ];
@@ -139,25 +211,38 @@ if (ldap) {
         password: { label: "Password", type: "password" },
       },
       authorize: async (credentials) => {
-        const login = String(credentials?.username ?? "").trim().toLowerCase();
+        const login = String(credentials?.username ?? "")
+          .trim()
+          .toLowerCase();
         if (!login) return null;
-        await refuseIfLocked(login);
-        const result = await authenticateLdap(
-          { username: String(credentials?.username ?? ""), password: String(credentials?.password ?? "") },
-          ldap,
-          () => ldaptsConnection(ldap),
-        ).catch((error: unknown) => {
-          console.error("LDAP sign-in failed", error instanceof Error ? error.message : error);
-          return null;
+        return guarded(login, "ldap", async () => {
+          const result = await authenticateLdap(
+            {
+              username: String(credentials?.username ?? ""),
+              password: String(credentials?.password ?? ""),
+            },
+            ldap,
+            () => ldaptsConnection(ldap),
+          ).catch((error: unknown) => {
+            console.error(
+              "LDAP sign-in failed",
+              error instanceof Error ? error.message : error,
+            );
+            return null;
+          });
+          if (!result) return null;
+          const refused = await provisionExternal({
+            email: result.email,
+            name: result.name,
+            source: "ldap",
+          });
+          if (refused) throw new SignInRefused(refused);
+          return {
+            id: result.email,
+            email: result.email.toLowerCase(),
+            name: result.name,
+          };
         });
-        if (!result) {
-          await countFailure(login, "ldap");
-          return null;
-        }
-        await clearLimit(`login:${login}`);
-        const refused = await provisionExternal({ email: result.email, name: result.name, source: "ldap" });
-        if (refused) throw new SignInRefused(refused);
-        return { id: result.email, email: result.email.toLowerCase(), name: result.name };
       },
     }),
   );
@@ -190,7 +275,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account?.provider !== "oidc") return true;
       const email = user.email?.trim().toLowerCase();
       if (!email) return false;
-      const refused = await provisionExternal({ email, name: user.name, picture: user.image, source: "oidc" });
+      const refused = await provisionExternal({
+        email,
+        name: user.name,
+        picture: user.image,
+        source: "oidc",
+      });
       return refused ? `/login?error=${refused}` : true;
     },
     jwt({ token, user }) {
