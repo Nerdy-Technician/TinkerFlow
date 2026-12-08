@@ -1,5 +1,7 @@
 "use server";
 
+import { refsAllowed } from "../auth/scope";
+import { refsNeedFullAccess } from "../secrets/refs";
 import { eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -215,6 +217,7 @@ export async function updateCredential(formData: FormData) {
   const token = String(formData.get("token") ?? "");
   const clientSecret = String(formData.get("clientSecret") ?? "");
 
+  if (!(await refsAllowed(actor, { secret, password, token, clientSecret }))) redirect(`/integrations/${id}?error=${encodeURIComponent(refsNeedFullAccess)}`);
   let secretCiphertext = authType === "none" ? null : existing.secretCiphertext;
   if (authType === "apiKey" && secret) secretCiphertext = sealSecret({ secret });
   if (authType === "basic" && password) secretCiphertext = sealSecret({ password });

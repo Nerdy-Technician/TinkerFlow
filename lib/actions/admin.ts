@@ -6,7 +6,9 @@ import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
 import { hashPassword } from "../auth/login";
 import { asRole, checkUserChange, isRole, type UserChange } from "../auth/roles";
+import { refsAllowed } from "../auth/scope";
 import { requireRole } from "../auth/session";
+import { refsNeedFullAccess } from "../secrets/refs";
 import { getDb } from "../db/client";
 import { runs, users, variables } from "../db/schema";
 import { sealSecret } from "../credentials/store";
@@ -180,6 +182,7 @@ export async function saveVariable(formData: FormData) {
   const secret = formData.get("secret") === "on";
   const value = String(formData.get("value") ?? "");
   if (!variableNamePattern.test(name)) back("/settings/variables", "error", "Names start with a letter or underscore, then letters, digits, or underscores.");
+  if (!(await refsAllowed(actor, { value }))) back("/settings/variables", "error", refsNeedFullAccess);
   const db = getDb();
   const [clash] = await db.select({ id: variables.id }).from(variables).where(eq(variables.name, name));
   if (clash && clash.id !== id) back("/settings/variables", "error", `A variable named ${name} already exists.`);

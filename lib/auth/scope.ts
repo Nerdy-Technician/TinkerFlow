@@ -2,6 +2,7 @@ import { eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { getDb } from "../db/client";
 import { tenantMembers } from "../db/schema";
+import { containsRef } from "../secrets/refs";
 import type { Role } from "./roles";
 
 // A user who isn't an admin and belongs to tenants only sees those tenants'
@@ -29,4 +30,9 @@ export function tenantFilter(scope: Scope, column: PgColumn): SQL | undefined {
   if (scope.all) return undefined;
   if (scope.tenantIds.length === 0) return isNull(column);
   return or(isNull(column), inArray(column, scope.tenantIds));
+}
+
+export async function refsAllowed(user: { id: string; role: Role }, values: Record<string, string>): Promise<boolean> {
+  if (!containsRef(values)) return true;
+  return (await getScope(user)).all;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRef, resolveRefs } from "./refs";
+import { containsRef, parseRef, resolveRefs } from "./refs";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -66,5 +66,19 @@ describe("resolveRefs", () => {
     const failure = resolveRefs({ a: "vault://secret/app#password" }, fetchImpl, { VAULT_ADDR: "http://v", VAULT_TOKEN: "tok-secret" });
     await expect(failure).rejects.toThrow(/vault:\/\/secret\/app#password/);
     await expect(failure).rejects.not.toThrow(/tok-secret/);
+  });
+});
+
+describe("reference safety", () => {
+  it("refuses dot segments and odd characters", () => {
+    expect(parseRef("vault://secret/../sys/raw#x")).toBeNull();
+    expect(parseRef("vault://secret/./app#x")).toBeNull();
+    expect(parseRef("vault://secret//app#x")).toBeNull();
+    expect(parseRef("vault://secret/a?b#x")).toBeNull();
+  });
+
+  it("spots references among values", () => {
+    expect(containsRef({ a: "plain", b: "vault://secret/app#password" })).toBe(true);
+    expect(containsRef({ a: "plain" })).toBe(false);
   });
 });

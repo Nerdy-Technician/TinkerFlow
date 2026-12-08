@@ -10,8 +10,19 @@ const pattern = /^(vault|infisical|bw):\/\/([^#\s]+)#([^#\s]+)$/;
 export function parseRef(value: string): SecretRef | null {
   const match = pattern.exec(value.trim());
   if (!match) return null;
-  return { provider: match[1] as Provider, path: match[2]!, field: match[3]! };
+  const path = match[2]!;
+  // Each segment is a plain name, so a reference can't climb out of its path or add a query.
+  if (path.split("/").some((segment) => !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(segment) || segment === "." || segment === "..")) return null;
+  return { provider: match[1] as Provider, path, field: match[3]! };
 }
+
+export function containsRef(values: Record<string, string>): boolean {
+  return Object.values(values).some((value) => parseRef(value) !== null);
+}
+
+// References are fetched with the worker's own provider token, which can read
+// every customer's secrets, so only staff who aren't limited to tenants may save one.
+export const refsNeedFullAccess = "Only staff who aren't limited to tenants can save a vault://, infisical:// or bw:// reference.";
 
 async function readJson(response: Response, ref: string): Promise<Record<string, unknown>> {
   if (!response.ok) throw new Error(`${ref} could not be read (HTTP ${response.status}).`);
@@ -21,7 +32,7 @@ async function readJson(response: Response, ref: string): Promise<Record<string,
 async function fetchVault(ref: SecretRef, raw: string, fetchImpl: typeof fetch, env: Env): Promise<Record<string, unknown>> {
   if (!env.VAULT_ADDR || !env.VAULT_TOKEN) throw new Error(`${raw} needs VAULT_ADDR and VAULT_TOKEN on the worker.`);
   const [mount, ...rest] = ref.path.split("/");
-  const url = `${env.VAULT_ADDR.replace(/\/$/, "")}/v1/${mount}/data/${rest.join("/")}`;
+  const url = `${env.VAULT_ADDR.replace(/\/$/, "")}/v1/${encodeURIComponent(mount!)}/data/${rest.map(encodeURIComponent).join("/")}`;
   const body = await readJson(await fetchImpl(url, { headers: { "X-Vault-Token": env.VAULT_TOKEN } }), raw);
   return ((body.data as { data?: Record<string, unknown> } | undefined)?.data ?? {}) as Record<string, unknown>;
 }

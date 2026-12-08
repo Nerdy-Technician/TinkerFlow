@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
-import { getScope, scopeAllows } from "../auth/scope";
+import { getScope, refsAllowed, scopeAllows } from "../auth/scope";
+import { refsNeedFullAccess } from "../secrets/refs";
 import { requireRole } from "../auth/session";
 import { sealSecret, type AuthConfig } from "../credentials/store";
 import { getDb } from "../db/client";
@@ -33,6 +34,7 @@ export async function addCredential(formData: FormData) {
   if (!secret.trim()) redirect(back(integrationId, "Enter the secret"));
   const tenantId = String(formData.get("tenantId") ?? "") || null;
   const scope = await getScope(actor);
+  if (!(await refsAllowed(actor, { secret }))) redirect(back(integrationId, refsNeedFullAccess));
   if (!scopeAllows(scope, tenantId) || (!scope.all && !tenantId)) redirect(back(integrationId, "Choose one of your tenants for this credential"));
   const authConfig: AuthConfig & { host?: string; port?: string; from?: string; allowPrivateNetwork?: boolean } = {
     header: String(formData.get("header") ?? "") || undefined,

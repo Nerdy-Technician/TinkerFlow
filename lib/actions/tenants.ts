@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
-import { getScope, scopeAllows } from "../auth/scope";
+import { getScope, refsAllowed, scopeAllows } from "../auth/scope";
+import { refsNeedFullAccess } from "../secrets/refs";
 import { requireRole } from "../auth/session";
 import { getDb } from "../db/client";
 import { tenantMembers, tenantVariables, tenants, users } from "../db/schema";
@@ -33,6 +34,7 @@ export async function saveTenantVariable(formData: FormData) {
   const value = String(formData.get("value") ?? "");
   const secret = formData.get("secret") === "on";
   if (!variableNamePattern.test(name)) redirect(`/tenants/${tenantId}?error=Variable names look like client_id`);
+  if (!(await refsAllowed(actor, { value }))) redirect(`/tenants/${tenantId}?error=${encodeURIComponent(refsNeedFullAccess)}`);
   await getDb()
     .insert(tenantVariables)
     .values({ tenantId, name, secret, value: secret ? null : value, valueCiphertext: secret ? sealVariable(value) : null })
