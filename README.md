@@ -43,6 +43,10 @@ JavaScript Code steps run in QuickJS compiled to WebAssembly, with 1 second of C
 
 Python Code steps run `python3` as the user in `PYTHON_SANDBOX_UID` (and `PYTHON_SANDBOX_GID`), so they can't read the worker's secrets. The worker has to run as root to switch users. Docker Compose sets `65534` (nobody). With it unset, Python steps are off.
 
+## Secrets from Vault, Infisical or Bitwarden
+
+Any variable or credential field can hold a reference instead of the value: `vault://secret/app#password` (Vault KV v2), `infisical://project/env/path#KEY`, or `bw://item-id#password` (Bitwarden or Vaultwarden through `bw serve`, including custom fields by name). The worker fetches them when a run starts and masks them like any other secret. Set `VAULT_ADDR` and `VAULT_TOKEN`, `INFISICAL_TOKEN` (and `INFISICAL_URL` for a self-hosted instance), or `BW_SERVE_URL` on the worker. A reference that can't be read fails the run and names the reference.
+
 ## App credentials
 
 None, API key, HTTP basic, bearer, OAuth client credentials, or OAuth sign-in (authorization code with PKCE). For OAuth sign-in, register `AUTH_URL/api/oauth/callback` with the provider, save the credential, then press Connect. The worker refreshes tokens near expiry and saves the new ones.

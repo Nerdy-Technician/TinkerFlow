@@ -18,6 +18,7 @@ import { deleteRecord, readRecord, writeRecord } from "../data/records";
 import { parseWorkerLabels } from "./pools";
 import { loadRunVariables } from "../variables/store";
 import { recordAudit } from "../audit";
+import { resolveRefs } from "../secrets/refs";
 import { credentialUses } from "./credential-uses";
 import { overlayTenantVariables } from "../variables/tenant";
 import { sendGelf } from "./gelf";
@@ -148,6 +149,20 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
   const vars = loaded.vars;
   const secretValues = loaded.secretValues;
   if (runRow?.tenantId) await overlayTenantVariables(runRow.tenantId, vars, secretValues);
+  const resolvedVars = await resolveRefs(vars);
+  for (const [name, value] of Object.entries(resolvedVars)) {
+    if (value !== vars[name]) secretValues.push(value);
+    vars[name] = value;
+  }
+  const openedSecrets = new Map<string, Record<string, string>>();
+  for (const ciphertext of [...credentialRows, ...tenantCredentialRows].map((row) => row.secretCiphertext).concat(rows.map((row) => row.secretCiphertext))) {
+    if (!ciphertext || openedSecrets.has(ciphertext)) continue;
+    const opened = openSecret(ciphertext);
+    const resolved = await resolveRefs(opened);
+    for (const [field, value] of Object.entries(resolved)) if (value !== opened[field]) secretValues.push(value);
+    openedSecrets.set(ciphertext, resolved);
+  }
+  const open = (ciphertext: string | null) => (ciphertext ? (openedSecrets.get(ciphertext) ?? openSecret(ciphertext)) : openSecret(null));
   const seed = (runRow?.seed ?? undefined) as Record<string, { json: unknown }> | undefined;
   if (rows.some((row) => (row.kind ?? "action") === "action" && !row.baseUrl)) {
     return { status: "failed", error: "An integration is missing its base URL", steps: [] };
@@ -243,10 +258,10 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
     })),
     steps: rows.map((row) => {
       const credential = row.credentialId ? credentialById.get(row.credentialId) : tenantCredentialRows.find((item) => item.integrationId === row.integrationId);
-      const secret = openSecret(credential?.secretCiphertext ?? null);
+      const secret = open(credential?.secretCiphertext ?? null);
       const authType = credential?.authType ?? row.authType ?? "none";
       const authConfig = (credential?.authConfig ?? row.authConfig ?? {}) as AuthConfig;
-      const authSecret = credential ? secret : openSecret(row.secretCiphertext);
+      const authSecret = credential ? secret : open(row.secretCiphertext);
       return {
         key: row.stepKey,
         kind: row.kind,
