@@ -49,7 +49,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 ## For development
 
-Needs Node 22 or newer, and Docker for Postgres.
+Needs Node 24 or newer, and Docker for Postgres.
 
 ```bash
 git clone https://github.com/Nerdy-Technician/TinkerFlow.git && cd TinkerFlow

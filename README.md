@@ -83,7 +83,7 @@ The web app stores workflows and queues runs in Postgres. One or more workers cl
 
 ## Development
 
-Needs Node 22 or newer, and Docker for Postgres.
+Needs Node 24 or newer, and Docker for Postgres.
 
 ```bash
 git clone https://github.com/Nerdy-Technician/TinkerFlow.git && cd TinkerFlow
