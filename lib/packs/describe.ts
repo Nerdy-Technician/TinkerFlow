@@ -45,3 +45,40 @@ export function batches<T>(items: T[]): T[][] {
   for (let index = 0; index < capped.length; index += BATCH_SIZE) out.push(capped.slice(index, index + BATCH_SIZE));
   return out;
 }
+
+// The model's answer for one batch couldn't be read (truncated, or not the agreed shape).
+export class BadAnswerError extends Error {}
+
+type BatchAnswer = { refused: boolean; answer: DescribeAnswer | null };
+
+// One unreadable batch is skipped; the batches before and after it still count.
+export async function describeInBatches(
+  pending: DescribeInput[],
+  ask: (batch: DescribeInput[]) => Promise<BatchAnswer>,
+  save: (id: string, curation: { label: string; description: string }) => Promise<void>,
+): Promise<{ named: number; skipped: number; refused: number }> {
+  let named = 0;
+  let skipped = 0;
+  let refused = 0;
+  for (const batch of batches(pending)) {
+    let reply: BatchAnswer;
+    try {
+      reply = await ask(batch);
+    } catch (error) {
+      if (!(error instanceof BadAnswerError)) throw error;
+      skipped += batch.length;
+      continue;
+    }
+    if (reply.refused) {
+      refused += batch.length;
+      continue;
+    }
+    const accepted = acceptDescriptions(reply.answer, batch.map((operation) => operation.id));
+    for (const [id, curation] of Object.entries(accepted.labels)) {
+      await save(id, curation);
+      named += 1;
+    }
+    skipped += batch.length - Object.keys(accepted.labels).length;
+  }
+  return { named, skipped, refused };
+}

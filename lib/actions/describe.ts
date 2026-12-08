@@ -9,7 +9,7 @@ import { recordAudit } from "../audit";
 import { requireRole } from "../auth/session";
 import { getDb } from "../db/client";
 import { integrations, operations } from "../db/schema";
-import { acceptDescriptions, batches, DescribeAnswer, describePrompt, describeSystem } from "../packs/describe";
+import { BadAnswerError, DescribeAnswer, describeInBatches, describePrompt, describeSystem } from "../packs/describe";
 import { getSettings } from "../settings/store";
 
 const DEFAULT_MODEL = "claude-opus-5-5";
@@ -38,36 +38,38 @@ export async function describeActions(formData: FormData) {
   const model = settings.aiModel || process.env.AI_MODEL || DEFAULT_MODEL;
   const current = currentModels.has(model);
   const client = new Anthropic();
-  let named = 0;
-  let skipped = 0;
-  let refused = 0;
+  let result = { named: 0, skipped: 0, refused: 0 };
   try {
-    for (const batch of batches(pending)) {
-      const response = await client.beta.messages.parse({
-        model,
-        max_tokens: 16000,
-        system: describeSystem,
-        messages: [{ role: "user", content: describePrompt(integration.name, batch) }],
-        output_config: { format: betaZodOutputFormat(DescribeAnswer), ...(current ? { effort: "low" as const } : {}) },
-        ...(current ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-      });
-      if (response.stop_reason === "refusal") {
-        refused += batch.length;
-        continue;
-      }
-      const accepted = acceptDescriptions(response.parsed_output ?? null, batch.map((operation) => operation.id));
-      skipped += batch.length - Object.keys(accepted.labels).length;
-      for (const [operationId, curation] of Object.entries(accepted.labels)) {
+    result = await describeInBatches(
+      pending,
+      async (batch) => {
+        try {
+          const response = await client.beta.messages.parse({
+            model,
+            max_tokens: 16000,
+            system: describeSystem,
+            messages: [{ role: "user", content: describePrompt(integration.name, batch) }],
+            output_config: { format: betaZodOutputFormat(DescribeAnswer), ...(current ? { effort: "low" as const } : {}) },
+            ...(current ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+          });
+          return { refused: response.stop_reason === "refusal", answer: response.parsed_output ?? null };
+        } catch (error) {
+          // The SDK throws a plain AnthropicError when the answer isn't valid JSON for the schema.
+          if (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError)) throw new BadAnswerError(error.message);
+          throw error;
+        }
+      },
+      async (operationId, curation) => {
         await db.update(operations).set(curation).where(and(eq(operations.id, operationId), eq(operations.label, "")));
-        named += 1;
-      }
-    }
+      },
+    );
   } catch (error) {
     if (error instanceof Anthropic.AuthenticationError) back(id, "error", "The Anthropic API key was refused.");
-    if (error instanceof Anthropic.RateLimitError) back(id, "error", `Rate limited after naming ${named}. Try again in a minute; named actions are kept.`);
-    if (error instanceof Anthropic.APIError) back(id, "error", `The AI call failed (HTTP ${error.status}) after naming ${named}.`);
+    if (error instanceof Anthropic.RateLimitError) back(id, "error", "Rate limited. Try again in a minute; actions already named are kept.");
+    if (error instanceof Anthropic.APIError) back(id, "error", `The AI call failed (HTTP ${error.status}). Actions already named are kept.`);
     throw error;
   }
+  const { named, skipped, refused } = result;
   await recordAudit(actor.email, "app.actions_described", id, { named, skipped, refused, model });
   revalidatePath(`/integrations/${id}`);
   const left = pending.length - named;

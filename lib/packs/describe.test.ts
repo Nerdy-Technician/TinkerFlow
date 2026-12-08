@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptDescriptions, batches, describePrompt } from "./describe";
+import { acceptDescriptions, BadAnswerError, batches, describeInBatches, describePrompt } from "./describe";
 
 const ops = [
   { id: "1", operationId: "get_api_v3_series", method: "GET", path: "/api/v3/series", summary: "", parameters: [{ name: "tvdbId", in: "query" }] },
@@ -41,5 +41,32 @@ describe("batches", () => {
   it("splits into groups of 50, up to 200", () => {
     const many = Array.from({ length: 230 }, (_, index) => index);
     expect(batches(many).map((group) => group.length)).toEqual([50, 50, 50, 50]);
+  });
+});
+
+describe("describeInBatches", () => {
+  const pending = Array.from({ length: 60 }, (_, index) => ({ id: String(index), operationId: `op${index}`, method: "GET", path: `/p${index}`, summary: "", parameters: [] }));
+
+  it("keeps earlier batches when a later answer can't be read", async () => {
+    const saved: string[] = [];
+    let call = 0;
+    const result = await describeInBatches(
+      pending,
+      async (batch) => {
+        call += 1;
+        if (call === 2) throw new BadAnswerError("truncated");
+        return { refused: false, answer: { actions: batch.map((item) => ({ id: item.id, label: `Label ${item.id}`, description: "" })) } };
+      },
+      async (id) => {
+        saved.push(id);
+      },
+    );
+    expect(result).toEqual({ named: 50, skipped: 10, refused: 0 });
+    expect(saved).toHaveLength(50);
+  });
+
+  it("counts refused batches", async () => {
+    const result = await describeInBatches(pending.slice(0, 5), async () => ({ refused: true, answer: null }), async () => {});
+    expect(result).toEqual({ named: 0, skipped: 0, refused: 5 });
   });
 });
