@@ -29,7 +29,7 @@ export async function saveTenantVariable(formData: FormData) {
   const actor = await requireRole("editor");
   const tenantId = String(formData.get("tenantId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
-  if (!scopeAllows(await getScope(actor), tenantId)) redirect("/tenants");
+  if (!tenantId || !scopeAllows(await getScope(actor), tenantId)) redirect("/tenants");
   const value = String(formData.get("value") ?? "");
   const secret = formData.get("secret") === "on";
   if (!variableNamePattern.test(name)) redirect(`/tenants/${tenantId}?error=Variable names look like client_id`);
@@ -49,7 +49,8 @@ export async function saveTenantParent(formData: FormData) {
   const actor = await requireRole("editor");
   const tenantId = String(formData.get("tenantId") ?? "");
   const parentId = String(formData.get("parentId") ?? "") || null;
-  if (!scopeAllows(await getScope(actor), tenantId)) redirect("/tenants");
+  const scope = await getScope(actor);
+  if (!tenantId || !scopeAllows(scope, tenantId) || (parentId && !scopeAllows(scope, parentId))) redirect("/tenants");
   if (parentId === tenantId) redirect(`/tenants/${tenantId}?error=A tenant cannot be its own parent`);
   const db = getDb();
   const seen = new Set<string>([tenantId]);
