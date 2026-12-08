@@ -65,6 +65,8 @@ export function WorkflowList({
     workflows.map((workflow) => ({ ...workflow, lastStatus: workflow.lastRun?.status ?? null })),
     { folder, apps, trigger: filter, tag, status, query },
   );
+  // Bulk actions only touch rows that are still visible after filtering.
+  const chosen = selected.filter((id) => shown.some((workflow) => workflow.id === id));
   const filtering = folder !== null || apps.length > 0 || filter !== "all" || tag !== "" || status !== "all" || query.trim() !== "";
 
   return (
@@ -148,12 +150,12 @@ export function WorkflowList({
           {shown.length} / {workflows.length}
         </span>
       </div>
-      {canEdit && selected.length > 0 ? (
+      {canEdit && chosen.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-line bg-ember/5 px-3 py-2">
-          <span className="text-[13px] font-medium">{selected.length} selected</span>
+          <span className="text-[13px] font-medium">{chosen.length} selected</span>
           {moveAction ? (
             <form action={moveAction} className="flex items-center gap-1.5">
-              {selected.map((id) => (
+              {chosen.map((id) => (
                 <input key={id} type="hidden" name="id" value={id} />
               ))}
               <input name="folder" list="workflow-folders" value={moveTo} onChange={(event) => setMoveTo(event.target.value)} placeholder="Folder, e.g. Customers / Acme" aria-label="Move to folder" className="field !h-8 w-60" />
@@ -169,17 +171,17 @@ export function WorkflowList({
           ) : null}
           {deleteAction ? (
             <form action={deleteAction} className="ml-auto">
-              {selected.map((id) => (
+              {chosen.map((id) => (
                 <input key={id} type="hidden" name="id" value={id} />
               ))}
               <button
                 type="submit"
                 className="btn btn-danger btn-sm"
                 onClick={(event) => {
-                  if (!window.confirm(`Delete ${selected.length} workflow${selected.length === 1 ? "" : "s"} and their run history?`)) event.preventDefault();
+                  if (!window.confirm(`Delete ${chosen.length} workflow${chosen.length === 1 ? "" : "s"} and their run history?`)) event.preventDefault();
                 }}
               >
-                Delete {selected.length}
+                Delete {chosen.length}
               </button>
             </form>
           ) : null}

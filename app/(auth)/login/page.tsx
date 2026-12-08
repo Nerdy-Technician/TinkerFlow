@@ -60,6 +60,7 @@ export default async function LoginPage({
           <div className="mb-8 flex items-center gap-2 lg:hidden">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/wordmark.svg" alt="TinkerFlow" className="h-8 w-auto dark:hidden" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/wordmark-white.svg" alt="" className="hidden h-8 w-auto dark:block" />
           </div>
           <h1 className="text-xl font-semibold">Sign in</h1>

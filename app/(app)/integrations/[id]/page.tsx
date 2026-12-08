@@ -10,7 +10,7 @@ import { AppMark } from "@/components/app-mark";
 import { CredentialForm } from "@/components/credential-form";
 import { IconPicker } from "@/components/icon-picker";
 import { PageBody, PageHeader } from "@/components/ui";
-import { deleteIntegration, hideNoisyOperations, replaceSpec, setOperationHidden, testAppConnection, updateCredential, updateIntegration } from "@/lib/actions/integrations";
+import { deleteIntegration, replaceSpec, testAppConnection, updateCredential, updateIntegration } from "@/lib/actions/integrations";
 import { hasRole } from "@/lib/auth/roles";
 import { getScope } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";

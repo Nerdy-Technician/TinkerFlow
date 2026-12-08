@@ -163,7 +163,12 @@ export function WorkflowEditor({
     setSelection({ kind: "none" });
     if (!workflow.id) return;
     setDebugRuns(null);
-    const loaded = await loadDebugRuns(workflow.id);
+    let loaded: DebugRun[] = [];
+    try {
+      loaded = await loadDebugRuns(workflow.id);
+    } catch {
+      setError("Couldn't load this workflow's runs. Try Debug again.");
+    }
     setDebugNow(new Date());
     setDebugRuns(loaded);
     setSelectedRunId((current) => current ?? loaded[0]?.id ?? null);
@@ -475,6 +480,7 @@ export function WorkflowEditor({
               readOnly={readOnly}
               className="h-8 w-72 max-w-[40vw] min-w-0 rounded-md border border-transparent bg-transparent px-1 text-[17px] font-semibold outline-none hover:border-line focus:border-ember focus:ring-2 focus:ring-ember/20"
             />
+            {readOnly ? <span className="rounded border border-line px-1.5 py-0.5 font-mono text-[10.5px] text-muted uppercase">read only</span> : null}
           </div>
           <div className="pointer-events-auto flex items-center gap-2">
             {trigger === "form" ? (
@@ -551,6 +557,8 @@ export function WorkflowEditor({
             </details>
           </div>
         </div>
+
+        {trigger === "form" && design === "form" ? null : <Legend />}
 
         {steps.length === 0 && !(trigger === "form" && design === "form") ? (
           <p className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto mt-16 w-fit rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-muted shadow-sm">
@@ -1201,6 +1209,25 @@ function CredentialStatus({ step, operation }: { step: StepDraft; operation?: Op
         +
       </Link>
     </span>
+  );
+}
+
+function Legend() {
+  return (
+    <div className="pointer-events-none absolute bottom-5 left-4 hidden items-center gap-3 rounded-md border border-line bg-surface/90 px-2.5 py-1 font-mono text-[10.5px] text-muted backdrop-blur sm:flex">
+      <span className="flex items-center gap-1.5">
+        <span className="h-0.5 w-3 rounded bg-ok" />
+        on success
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="h-0.5 w-3 rounded bg-bad" />
+        on fail
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="h-0.5 w-3 rounded bg-muted" />
+        either
+      </span>
+    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { desc } from "drizzle-orm";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { EmptyState, Icon, Notices, PageBody, PageHeader } from "@/components/ui";

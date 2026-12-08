@@ -18,7 +18,9 @@ export function AppMark({ src, name, className = "h-8 w-8" }: { src?: string | n
       </span>
     );
   }
+  // App icons come from many hosts and some are SVGs, so next/image's optimiser doesn't fit here.
   return (
+    // eslint-disable-next-line @next/next/no-img-element
     <img
       ref={image}
       src={src}

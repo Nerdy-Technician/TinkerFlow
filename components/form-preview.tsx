@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { fieldRules, fieldVisible } from "@/lib/forms/parse";
 import type { FormField } from "@/lib/workflows/types";
 
@@ -33,17 +33,16 @@ export function FormPreview({
   named?: boolean;
   showTitle?: boolean;
 }) {
-  const [values, setValues] = useState<Record<string, Answer>>(() => initialValues(fields, seeds));
-  useEffect(() => {
-    setValues((current) => {
-      const next = { ...current };
-      const seeded = initialValues(fields, seeds);
-      for (const field of fields) {
-        if (next[field.key] === undefined) next[field.key] = seeded[field.key] ?? "";
-      }
-      return next;
-    });
-  }, [fields, seeds]);
+  const [answers, setValues] = useState<Record<string, Answer>>(() => initialValues(fields, seeds));
+  // Fields added after the first render start from their seeded default, without overwriting answers.
+  const values = useMemo(() => {
+    const seeded = initialValues(fields, seeds);
+    const next = { ...answers };
+    for (const field of fields) {
+      if (next[field.key] === undefined) next[field.key] = seeded[field.key] ?? "";
+    }
+    return next;
+  }, [answers, fields, seeds]);
 
   function setValue(key: string, value: Answer) {
     setValues((current) => ({ ...current, [key]: value }));

@@ -19,7 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         instanceName={instanceName}
         account={
           <form
-            className="flex items-center gap-2"
+            className="flex items-center gap-2 [aside.w-14_&]:flex-col"
             action={async () => {
               "use server";
               await signOut({ redirectTo: "/" });
@@ -32,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <span className="block truncate text-[10.5px] text-nav-muted">{roleLabels[user.role]}</span>
               </span>
             </Link>
-            <button type="submit" title="Sign out" className="rounded p-1 text-nav-muted hover:bg-white/10 hover:text-nav-ink [aside.w-14_&]:hidden">
+            <button type="submit" title="Sign out" className="rounded p-1 text-nav-muted hover:bg-white/10 hover:text-nav-ink">
               <Icon name="out" className="h-3.5 w-3.5" />
               <span className="sr-only">Sign out</span>
             </button>
