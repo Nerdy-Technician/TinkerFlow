@@ -32,6 +32,8 @@ export type CatalogApp = {
   deprecated?: string;
   actions?: Record<string, PackAction>;
   audience?: Audience[];
+  // Works without a credential (public ntfy topics, Healthchecks pings), so a missing one isn't a setup problem.
+  authOptional?: boolean;
 };
 
 const dash = (slug: string) => ({ source: "dashboard" as const, slug, format: "svg" as const });

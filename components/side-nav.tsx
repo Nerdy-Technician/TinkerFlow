@@ -27,7 +27,7 @@ const groups: { label: string; links: { href: string; label: string; icon: IconN
   {
     label: "Manage",
     links: [
-      { href: "/integrations", label: "Integrations", icon: "puzzle" },
+      { href: "/integrations", label: "Integrations", icon: "plug" },
       { href: "/settings", label: "Settings", icon: "gear" },
     ],
   },

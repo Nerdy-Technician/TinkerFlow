@@ -133,6 +133,7 @@ const ntfy: CatalogApp = {
   auth: { type: "bearer", hint: "Only for protected topics: Account → Access tokens. Leave blank for public topics." },
   hostExample: "https://ntfy.sh",
   audience: ["homelab", "msp"],
+  authOptional: true,
   actions: {
     publish: { label: "Send notification", description: "Topic and message, with optional title, priority 1–5, tags, a click URL and up to three action buttons.", featured: true },
     publish_text: { label: "Send plain text", description: "Posts the body as the message. Title, priority and tags go in headers." },
@@ -168,6 +169,7 @@ const healthchecks: CatalogApp = {
   auth: { type: "apiKey", header: "X-Api-Key", hint: "Project → Settings → API Access → Create API key. Pings need no key." },
   hostExample: "https://healthchecks.io",
   audience: ["homelab", "msp"],
+  authOptional: true,
   actions: {
     ping_success: { label: "Ping success", description: "Tell Healthchecks this job ran. The body is kept as the log.", featured: true },
     ping_fail: { label: "Ping failure", description: "Mark the check down now, with an optional log in the body.", featured: true },

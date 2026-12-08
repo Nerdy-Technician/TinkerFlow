@@ -7,7 +7,7 @@ import { currentUser } from "@/lib/auth/session";
 import { appIconSrc } from "@/lib/icons/src";
 import { getDb } from "@/lib/db/client";
 import { integrations } from "@/lib/db/schema";
-import { catalog } from "@/lib/store/catalog";
+import { catalog, findCatalogApp } from "@/lib/store/catalog";
 
 export default async function IntegrationsPage() {
   const user = await currentUser();
@@ -20,7 +20,10 @@ export default async function IntegrationsPage() {
       iconUrl: integrations.iconUrl,
       hasUpload: sql<boolean>`${integrations.iconBytes} is not null`,
       hasSecret: sql<boolean>`${integrations.secretCiphertext} is not null`,
-      actionCount: sql<number>`(select count(*)::int from operations o where o.integration_id = "integrations"."id")`,
+      actionCount: sql<number>`(select count(*)::int from operations o where o.integration_id = "integrations"."id" and not o.hidden)`,
+      workflowCount: sql<number>`(select count(distinct s.workflow_id)::int from workflow_steps s join operations o on o.id = s.operation_id where o.integration_id = "integrations"."id")`,
+      credentialCount: sql<number>`(select count(*)::int from credentials c where c.integration_id = "integrations"."id")`,
+      catalogSlug: integrations.catalogSlug,
     })
     .from(integrations)
     .orderBy(desc(integrations.createdAt));
@@ -67,6 +70,9 @@ export default async function IntegrationsPage() {
               authType: integration.authType,
               hasSecret: integration.hasSecret,
               actionCount: integration.actionCount,
+              workflowCount: integration.workflowCount,
+              credentialCount: integration.credentialCount,
+              authOptional: integration.catalogSlug ? findCatalogApp(integration.catalogSlug)?.authOptional === true : false,
               iconSrc: appIconSrc({
                 id: integration.id,
                 iconUrl: integration.iconUrl,
