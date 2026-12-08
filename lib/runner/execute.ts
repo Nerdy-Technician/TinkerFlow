@@ -1,4 +1,5 @@
 import { needsRefresh, parseTokenResponse, type OAuthTokens } from "../oauth/code";
+import { redactText, redactValue } from "./redact";
 import { branchNodes, orderNodes, runJavaScript, runPython, transformStep } from "./builtin";
 import { evaluateCondition, type Condition } from "./condition";
 import { followingPage, pageItems, type PageStyle } from "./page";
@@ -123,7 +124,25 @@ type RunOptions = {
   decisions?: Record<string, "approved" | "rejected">;
 };
 
+// What a run returns is what gets stored, so every step's output, body and
+// error is redacted here. Steps inside the run still see the real values.
 export async function executeRun(options: RunOptions): Promise<RunResult> {
+  const result = await runGraph(options);
+  const secrets = (options.secretValues ?? []).filter((value) => value.length >= 3);
+  if (secrets.length === 0) return result;
+  return {
+    ...result,
+    error: result.error == null ? result.error : redactText(result.error, secrets),
+    steps: result.steps.map((step) => ({
+      ...step,
+      json: redactValue(step.json, secrets),
+      responseBody: step.responseBody == null ? step.responseBody : redactText(step.responseBody, secrets),
+      error: step.error == null ? step.error : redactText(step.error, secrets),
+    })),
+  };
+}
+
+async function runGraph(options: RunOptions): Promise<RunResult> {
   const context: TemplateContext = { trigger: options.trigger, steps: { ...(options.seed ?? {}) }, vars: options.vars ?? {} };
   const tokens = new Map<string, string>();
   const steps: StepResult[] = [];
@@ -667,9 +686,6 @@ function secretsOf(integration: RunIntegration | null): string[] {
   return [];
 }
 
-function redactText(value: string, secrets: string[]): string {
-  return secrets.reduce((text, secret) => (secret ? text.split(secret).join("***") : text), value);
-}
 
 function parseJson(body: string): unknown {
   try {

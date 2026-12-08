@@ -30,6 +30,6 @@ describe("variables in runs", () => {
     expect(stored).not.toContain("s3cret-token");
     expect(stored).toContain("/companies/42");
     expect(result.steps[0]?.responseBody).not.toContain("s3cret-token");
-    expect(result.steps[0]?.json).toEqual({ echoed: "s3cret-token" });
+    expect(result.steps[0]?.json).toEqual({ echoed: "***" });
   });
 });
