@@ -7,8 +7,9 @@ import { validateEdges } from "@/lib/workflows/graph";
 import { readPortableFile, resolveSteps } from "@/lib/workflows/portable";
 
 export async function POST(request: Request) {
-  const token = await requireApiToken(request);
-  if (!token) return Response.json({ error: "Send Authorization: Bearer tf_…" }, { status: 401 });
+  const caller = await requireApiToken(request, "admin");
+  if (caller instanceof Response) return caller;
+  if (!caller.scope.all) return Response.json({ error: "Tokens limited to tenants can't import workflows." }, { status: 403 });
   let portable;
   try {
     portable = readPortableFile(await request.text());

@@ -2,11 +2,13 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { runs, tenantMembers, tenants, workflows } from "../db/schema";
 
-export async function insertRunsForWorkflow(workflowId: string, payload: { body?: unknown }, source = "", userId?: string) {
+export async function insertRunsForWorkflow(workflowId: string, payload: { body?: unknown }, source = "", userId?: string, onlyTenantId?: string) {
   const db = getDb();
   const [workflow] = await db.select().from(workflows).where(eq(workflows.id, workflowId));
   if (!workflow) return [];
-  const targets = await tenantsForRun(workflow.tenantMode, workflow.tenantId, userId);
+  const found = await tenantsForRun(workflow.tenantMode, workflow.tenantId, userId);
+  const targets = onlyTenantId ? found.filter((tenant) => tenant.id === onlyTenantId) : found;
+  if (onlyTenantId && targets.length === 0) return [];
   if ((workflow.tenantMode === "each" || workflow.tenantMode === "one") && targets.length === 0) return [];
   const created = [];
   const list = targets.length > 0 ? targets : [null];

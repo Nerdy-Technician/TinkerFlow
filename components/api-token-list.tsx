@@ -1,13 +1,21 @@
-import { desc, eq, isNull } from "drizzle-orm";
+import { desc, eq, inArray, isNull } from "drizzle-orm";
 import { Section } from "@/components/ui";
 import { createApiToken, deleteApiToken } from "@/lib/actions/tokens";
 import { getDb } from "@/lib/db/client";
-import { apiTokens } from "@/lib/db/schema";
+import { apiTokens, tenantMembers, tenants } from "@/lib/db/schema";
+
+const scopeLabels: Record<string, string> = { read: "read only", run: "read and run", admin: "full" };
 
 export async function ApiTokenList({ userId, issued }: { userId: string | null; issued?: string }) {
   const rows = userId
     ? await getDb().select().from(apiTokens).where(eq(apiTokens.userId, userId)).orderBy(desc(apiTokens.createdAt))
     : await getDb().select().from(apiTokens).where(isNull(apiTokens.userId)).orderBy(desc(apiTokens.createdAt));
+  const memberships = userId ? await getDb().select({ tenantId: tenantMembers.tenantId }).from(tenantMembers).where(eq(tenantMembers.userId, userId)) : [];
+  const tenantRows = await getDb()
+    .select({ id: tenants.id, name: tenants.name })
+    .from(tenants)
+    .where(memberships.length > 0 ? inArray(tenants.id, memberships.map((row) => row.tenantId)) : undefined);
+  const tenantName = new Map(tenantRows.map((row) => [row.id, row.name]));
 
   return (
     <Section
@@ -22,6 +30,11 @@ export async function ApiTokenList({ userId, issued }: { userId: string | null; 
           <li key={token.id} className="flex items-center justify-between gap-2 text-sm">
             <span>
               {token.name} <span className="font-mono text-xs text-muted">{token.prefix}…</span>
+              <span className="ml-2 text-xs text-muted">
+                {scopeLabels[token.scope] ?? token.scope}
+                {token.tenantId ? ` · ${tenantName.get(token.tenantId) ?? "a tenant"}` : ""}
+                {token.expiresAt ? ` · expires ${token.expiresAt.toLocaleDateString()}` : " · no expiry"}
+              </span>
             </span>
             <form action={deleteApiToken}>
               <input type="hidden" name="id" value={token.id} />
@@ -33,9 +46,30 @@ export async function ApiTokenList({ userId, issued }: { userId: string | null; 
           </li>
         ))}
       </ul>
-      <form action={createApiToken} className="flex gap-2">
+      <form action={createApiToken} className="flex flex-wrap gap-2">
         {userId ? null : <input type="hidden" name="service" value="on" />}
         <input name="name" placeholder="Token name" aria-label="Token name" className="field" />
+        <select name="scope" aria-label="What the token can do" defaultValue="run" className="field w-auto">
+          <option value="read">Read only</option>
+          <option value="run">Read and start runs</option>
+          <option value="admin">Full (import workflows)</option>
+        </select>
+        {tenantRows.length > 0 ? (
+          <select name="tenantId" aria-label="Limit to a tenant" defaultValue="" className="field w-auto">
+            {memberships.length > 0 ? null : <option value="">All tenants</option>}
+            {tenantRows.map((tenant) => (
+              <option key={tenant.id} value={tenant.id}>
+                Only {tenant.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <select name="expiresDays" aria-label="Expiry" defaultValue="90" className="field w-auto">
+          <option value="30">Expires in 30 days</option>
+          <option value="90">Expires in 90 days</option>
+          <option value="365">Expires in a year</option>
+          <option value="0">Never expires</option>
+        </select>
         <button type="submit" className="btn btn-sm">
           Create token
         </button>

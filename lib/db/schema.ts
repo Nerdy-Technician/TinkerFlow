@@ -254,6 +254,9 @@ export const apiTokens = pgTable("api_tokens", {
   prefix: text("prefix").notNull(),
   tokenHash: text("token_hash").notNull().unique(),
   userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+  scope: text("scope").notNull().default("admin"),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
 });
