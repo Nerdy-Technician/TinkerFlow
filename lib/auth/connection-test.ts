@@ -50,3 +50,13 @@ export async function checkOidc(issuer: string, fetchText: typeof fetch): Promis
   }
   return { ok: true, detail: `Found the identity provider at ${trimmed}.` };
 }
+
+// The saved bind password only goes to the server and account it was saved for, and only over TLS,
+// so a test can't be used to send it somewhere else.
+export function bindPasswordForTest(input: { typed: string; url: string; bindDn: string; configuredUrl: string; configuredBindDn: string; saved: string }): { password: string } | { error: string } {
+  if (input.typed) return { password: input.typed };
+  if (!input.saved) return { password: "" };
+  if (input.url !== input.configuredUrl || input.bindDn !== input.configuredBindDn) return { error: "Type the service account password to test a different server or account." };
+  if (!/^ldaps:\/\//i.test(input.url)) return { error: "Type the password to test over plain ldap://. The saved one is only sent over ldaps://." };
+  return { password: input.saved };
+}

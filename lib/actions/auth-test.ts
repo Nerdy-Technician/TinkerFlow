@@ -1,7 +1,7 @@
 "use server";
 
 import { requireRole } from "../auth/session";
-import { checkLdap, checkOidc, type ConnectionCheck } from "../auth/connection-test";
+import { bindPasswordForTest, checkLdap, checkOidc, type ConnectionCheck } from "../auth/connection-test";
 import { ldaptsConnection } from "../auth/ldap-client";
 import { openSecret } from "../credentials/store";
 import { getSettings } from "../settings/store";
@@ -13,11 +13,21 @@ export type CheckState = ConnectionCheck | null;
 export async function testLdapConnection(_previous: CheckState, formData: FormData): Promise<CheckState> {
   await requireRole("admin");
   const saved = await getSettings();
-  const typed = String(formData.get("ldapBindPassword") ?? "");
+  const url = String(formData.get("ldapUrl") ?? "").trim();
+  const bindDn = String(formData.get("ldapBindDn") ?? "").trim();
+  const secret = bindPasswordForTest({
+    typed: String(formData.get("ldapBindPassword") ?? ""),
+    url,
+    bindDn,
+    configuredUrl: process.env.LDAP_URL || saved.ldapUrl,
+    configuredBindDn: process.env.LDAP_BIND_DN || saved.ldapBindDn,
+    saved: saved.ldapBindPasswordCiphertext ? (openSecret(saved.ldapBindPasswordCiphertext).secret ?? "") : (process.env.LDAP_BIND_PASSWORD ?? ""),
+  });
+  if ("error" in secret) return { ok: false, detail: secret.error };
   const settings = {
-    url: String(formData.get("ldapUrl") ?? "").trim(),
-    bindDn: String(formData.get("ldapBindDn") ?? "").trim(),
-    bindPassword: typed || (saved.ldapBindPasswordCiphertext ? (openSecret(saved.ldapBindPasswordCiphertext).secret ?? "") : process.env.LDAP_BIND_PASSWORD ?? ""),
+    url,
+    bindDn,
+    bindPassword: secret.password,
     searchBase: String(formData.get("ldapSearchBase") ?? "").trim(),
     userFilter: String(formData.get("ldapUserFilter") ?? "").trim(),
     emailAttribute: "mail",

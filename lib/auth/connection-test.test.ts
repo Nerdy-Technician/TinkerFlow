@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkLdap, checkOidc } from "./connection-test";
+import { bindPasswordForTest, checkLdap, checkOidc } from "./connection-test";
 import type { LdapConnection } from "./ldap";
 
 const settings = { url: "ldaps://dc.lan", bindDn: "cn=svc,dc=lan", bindPassword: "pw", searchBase: "dc=lan", userFilter: "(uid={{username}})", emailAttribute: "mail", nameAttribute: "cn", rejectUnauthorized: true };
@@ -44,5 +44,23 @@ describe("checkOidc", () => {
 
   it("reports HTTP errors", async () => {
     expect(await checkOidc("https://auth.lan", discovery({}, 404))).toEqual({ ok: false, detail: "https://auth.lan/.well-known/openid-configuration answered HTTP 404. Check the issuer URL." });
+  });
+});
+
+describe("bindPasswordForTest", () => {
+  const base = { typed: "", url: "ldaps://dc.lan", bindDn: "cn=svc,dc=lan", configuredUrl: "ldaps://dc.lan", configuredBindDn: "cn=svc,dc=lan", saved: "s3cret" };
+
+  it("uses what was typed", () => {
+    expect(bindPasswordForTest({ ...base, typed: "new", url: "ldaps://other" })).toEqual({ password: "new" });
+  });
+
+  it("reuses the saved password only for the same server and account", () => {
+    expect(bindPasswordForTest(base)).toEqual({ password: "s3cret" });
+    expect(bindPasswordForTest({ ...base, url: "ldaps://attacker.example" })).toEqual({ error: "Type the service account password to test a different server or account." });
+    expect(bindPasswordForTest({ ...base, bindDn: "cn=other" })).toEqual({ error: "Type the service account password to test a different server or account." });
+  });
+
+  it("never sends the saved password over plain ldap://", () => {
+    expect(bindPasswordForTest({ ...base, url: "ldap://dc.lan", configuredUrl: "ldap://dc.lan" })).toEqual({ error: "Type the password to test over plain ldap://. The saved one is only sent over ldaps://." });
   });
 });
