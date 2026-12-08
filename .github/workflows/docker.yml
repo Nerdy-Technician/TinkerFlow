@@ -3,9 +3,8 @@ name: Docker image
 # Builds the image for amd64 and arm64 on native runners and starts each one with
 # docker-compose to check it comes up healthy.
 #
-# Images are only published when you publish a release on GitHub. Release v1.0.0-Beta
-# publishes ghcr.io/nerdy-technician/tinkerflow:1.0.0-Beta and :latest; a stable v1.2.3
-# also gets :1.2. Pushes to master and pull requests build and test, but never publish.
+# Images are only published when you publish a release on GitHub. Release v0.1.0
+# publishes ghcr.io/nerdy-technician/tinkerflow:0.1.0, :0.1 and :latest. Pushes to master and pull requests build and test, but never publish.
 on:
   push:
     branches: [master, main]
@@ -161,8 +160,8 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
-          # latest follows the newest published release, prereleases included, while
-          # TinkerFlow is in beta. {{major}}.{{minor}} is skipped for prereleases.
+          # latest follows the newest published release, including ones marked as
+          # prereleases while TinkerFlow is in early development.
           flavor: latest=true
           tags: |
             type=semver,pattern={{version}}

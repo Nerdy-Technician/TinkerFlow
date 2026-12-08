@@ -2,14 +2,14 @@
 # Nothing is published until you publish the draft on GitHub; publishing creates the tag
 # and builds the Docker image (.github/workflows/docker.yml).
 #
-# Releases are prereleases while TinkerFlow is in beta. The first is v1.0.0-Beta, set by
-# the NEXT_VERSION repository variable (Settings → Secrets and variables → Actions →
-# Variables). After that, drafts count up: v1.0.0-Beta.1, v1.0.0-Beta.2, … Set
-# NEXT_VERSION again to choose a different version.
+# Releases are marked as prereleases while TinkerFlow is in early development. The first
+# is v0.1.0, set by the NEXT_VERSION repository variable (Settings → Secrets and
+# variables → Actions → Variables). After that the version comes from the labels of the
+# merged pull requests: a fix gives v0.1.1, a feature or pack v0.2.0. Set NEXT_VERSION
+# again to choose a different version.
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
 prerelease: true
-prerelease-identifier: "Beta"
 categories:
   - title: "⚠️ Breaking changes"
     semver-increment: major
@@ -47,7 +47,7 @@ change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
 change-title-escapes: '\<*_&'
 template: |
   > [!WARNING]
-  > TinkerFlow is in beta. Back up your database before upgrading, and expect breaking changes between versions.
+  > TinkerFlow is in early development. Back up your database before upgrading, and expect breaking changes between versions.
 
   $CHANGES
 

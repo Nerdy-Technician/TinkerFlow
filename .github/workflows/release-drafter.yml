@@ -22,7 +22,7 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      # NEXT_VERSION pins the next version (the first one is 1.0.0-Beta). Once a release
+      # NEXT_VERSION pins the next version (the first one is 0.1.0). Once a release
       # with that version is published, it's ignored and versions count up from there.
       - name: Pinned version
         id: pinned

@@ -38,7 +38,7 @@ Migrations run automatically. While TinkerFlow is in early development, back up 
 
 ### Pinning a version
 
-Images are published only for [releases](https://github.com/Nerdy-Technician/TinkerFlow/releases), tagged with the release's version. `latest` is the newest release. To stay on one version, set `TINKERFLOW_IMAGE` in `.env`, for example `ghcr.io/nerdy-technician/tinkerflow:1.0.0-Beta`.
+Images are published only for [releases](https://github.com/Nerdy-Technician/TinkerFlow/releases), tagged with the release's version. `latest` is the newest release. To stay on one version, set `TINKERFLOW_IMAGE` in `.env`, for example `ghcr.io/nerdy-technician/tinkerflow:0.1.0`.
 
 ### Building from source
 

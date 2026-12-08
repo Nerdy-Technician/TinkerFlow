@@ -32,4 +32,4 @@ Packs live in `lib/packs/` and are listed in the app store. A pack points at a p
 
 Release Drafter keeps a draft release on GitHub up to date as pull requests merge, sorted by their labels (`enhancement`, `bug`, `pack`, `breaking`, …). Most labels are added automatically from the files and title. Add `skip-changelog` to leave a pull request out.
 
-Nothing is published automatically. A maintainer reviews the draft and publishes it, which creates the tag and builds and publishes the Docker images for amd64 and arm64. While TinkerFlow is in beta every release is a prerelease: `v1.0.0-Beta`, then `v1.0.0-Beta.1`, and so on. The `NEXT_VERSION` repository variable can pin the next version.
+Nothing is published automatically. A maintainer reviews the draft and publishes it, which creates the tag and builds and publishes the Docker images for amd64 and arm64. While TinkerFlow is in early development every release is marked as a prerelease. The first is `v0.1.0`; after that the version follows the labels: fixes bump the patch (`v0.1.1`), features and packs the minor (`v0.2.0`). The `NEXT_VERSION` repository variable can pin the next version.
