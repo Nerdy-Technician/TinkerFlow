@@ -35,6 +35,12 @@ Local email and password, optional OIDC (`AUTH_OIDC_*`), and optional LDAP (`LDA
 
 Steps sit on a canvas and are joined by links. A link fires when its source step succeeds, fails, or either, and can carry a condition such as `{{steps.get.json.state}}` equals `open`. Each step runs at most once per run. A failed step with no failure link fails the run. Workflows saved before links existed run as a straight line.
 
+## Code steps
+
+JavaScript Code steps run in QuickJS compiled to WebAssembly, with 1 second of CPU and 32MB of memory. Only JSON goes in and out, so the code can't reach the worker, its environment or the network.
+
+Python Code steps run `python3` as the user in `PYTHON_SANDBOX_UID` (and `PYTHON_SANDBOX_GID`), so they can't read the worker's secrets. The worker has to run as root to switch users. Docker Compose sets `65534` (nobody). With it unset, Python steps are off.
+
 ## App credentials
 
 None, API key, HTTP basic, bearer, OAuth client credentials, or OAuth sign-in (authorization code with PKCE). For OAuth sign-in, register `AUTH_URL/api/oauth/callback` with the provider, save the credential, then press Connect. The worker refreshes tokens near expiry and saves the new ones.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchNodes, orderNodes, runJavaScript, transformStep } from "./builtin";
+import { branchNodes, orderNodes, pythonSandbox, runJavaScript, runPython, transformStep } from "./builtin";
 
 describe("transform steps", () => {
   const context = { steps: { list: { json: [{ id: 1, ok: true }, { id: 2, ok: false }] } }, item: undefined };
@@ -29,5 +29,26 @@ describe("javascript step", () => {
 
   it("does not expose the process object", async () => {
     await expect(runJavaScript("return process.env", {}, null)).rejects.toThrow();
+  });
+});
+
+describe("python sandbox", () => {
+  it("is off without a uid", () => {
+    expect(pythonSandbox({})).toBeNull();
+    expect(pythonSandbox({ PYTHON_SANDBOX_UID: "abc" })).toBeNull();
+  });
+
+  it("uses the uid as the gid by default", () => {
+    expect(pythonSandbox({ PYTHON_SANDBOX_UID: "65534" })).toEqual({ uid: 65534, gid: 65534 });
+  });
+
+  it("takes a separate gid", () => {
+    expect(pythonSandbox({ PYTHON_SANDBOX_UID: "1001", PYTHON_SANDBOX_GID: "100" })).toEqual({ uid: 1001, gid: 100 });
+  });
+
+  it("refuses to run without a sandbox", async () => {
+    await expect(runPython("result=1", {}, null, {})).rejects.toThrow(
+      "Python steps are off. Set PYTHON_SANDBOX_UID on the worker to run them as an unprivileged user.",
+    );
   });
 });

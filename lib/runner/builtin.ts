@@ -88,11 +88,25 @@ export function runJavaScript(source: string, input: unknown, item: unknown): Pr
   return runSandboxedJavaScript(source, input, item);
 }
 
-export function runPython(source: string, input: unknown, item: unknown): Promise<unknown> {
+type Env = Record<string, string | undefined>;
+
+export function pythonSandbox(env: Env): { uid: number; gid: number } | null {
+  const uid = Number(env.PYTHON_SANDBOX_UID);
+  if (!env.PYTHON_SANDBOX_UID || !Number.isInteger(uid) || uid < 0) return null;
+  const gid = env.PYTHON_SANDBOX_GID ? Number(env.PYTHON_SANDBOX_GID) : uid;
+  if (!Number.isInteger(gid) || gid < 0) return null;
+  return { uid, gid };
+}
+
+// Python runs as a separate unprivileged user so it can't read the worker's
+// environment through /proc or its files. Without that user it does not run.
+export function runPython(source: string, input: unknown, item: unknown, env: Env = process.env): Promise<unknown> {
   if (source.length > MAX_CODE) return Promise.reject(new Error("Code is longer than 16KB."));
+  const sandbox = pythonSandbox(env);
+  if (!sandbox) return Promise.reject(new Error("Python steps are off. Set PYTHON_SANDBOX_UID on the worker to run them as an unprivileged user."));
   const program = `import json,sys\ndata=json.load(sys.stdin)\ninput=data.get("input")\nitem=data.get("item")\nresult=None\n${source}\nprint(json.dumps(result))`;
   return new Promise((resolve, reject) => {
-    const child = spawn("python3", ["-I", "-c", program], { env: { PATH: process.env.PATH ?? "/usr/bin" } as unknown as NodeJS.ProcessEnv, timeout: 5000 });
+    const child = spawn("python3", ["-I", "-c", program], { env: { PATH: "/usr/local/bin:/usr/bin:/bin" } as unknown as NodeJS.ProcessEnv, timeout: 5000, uid: sandbox.uid, gid: sandbox.gid, cwd: "/tmp" });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => {
@@ -101,7 +115,9 @@ export function runPython(source: string, input: unknown, item: unknown): Promis
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
     });
-    child.on("error", () => reject(new Error("Python is not installed on the worker.")));
+    child.on("error", (error: NodeJS.ErrnoException) =>
+      reject(new Error(error.code === "EPERM" ? "The worker can't switch to PYTHON_SANDBOX_UID. Run the worker as root or unset it." : "Python is not installed on the worker.")),
+    );
     child.on("close", (code) => {
       if (code !== 0) reject(new Error(stderr.trim().slice(0, 500) || "Python failed."));
       else {
