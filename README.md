@@ -1,33 +1,73 @@
 # TinkerFlow
 
-Self-hosted workflow bench. Upload an OpenAPI 3 or Swagger 2 file, store a credential for that API, and call the operations in order. Sign in with email and password. The first successful sign-in creates the account. OIDC appears when the identity provider variables are set.
+Self-hosted automation for homelabs and MSPs. Point it at any app with an OpenAPI or Swagger spec and every operation becomes a step you can wire into workflows, run on a schedule, start from a webhook or a form, and run inside a customer's network.
+
+## What it does
+
+- **Apps from their API spec.** Install from the built-in app store (70+ self-hosted apps and curated packs such as Home Assistant, ntfy and Healthchecks), upload a spec file, or let TinkerFlow find the spec on your server. Credentials are encrypted at rest.
+- **A visual workflow editor.** Drag apps and steps onto a canvas, link them on success, failure or either, add conditions, loops, switches, code, approvals, email and notifications. Test a single step, pin sample data, and switch to Debug to see any past run painted on the canvas.
+- **Triggers.** Manual, schedule, webhook (with HMAC verification), form, polling an app for changes, email (IMAP), and "when another workflow fails".
+- **Forms and portals.** Publish a form that starts a workflow, and group forms into a branded portal for a customer.
+- **Tenants for MSPs.** Run a workflow once per customer with that customer's credentials and variables. Staff can be limited to their customers.
+- **Workers where the apps are.** Run a worker inside a customer's network and send their workflows to it with worker pools.
+- **Security built in.** Sandboxed code steps, secrets masked everywhere, two-factor sign-in, LDAP and OIDC, scoped API tokens, an audit log, and secrets from Vault, Infisical or Bitwarden. See [Security](#security).
+
+## Quick start (Docker)
+
+```bash
+git clone <this repository> tinkerflow && cd tinkerflow
+cat > .env <<EOF
+AUTH_SECRET=$(openssl rand -base64 32)
+CREDENTIALS_KEY=$(openssl rand -base64 32)
+AUTH_URL=http://localhost:3000
+EOF
+docker compose up --build -d
+```
+
+Open http://localhost:3000 and sign in. The first account to sign in becomes the admin. Compose starts Postgres, the web app on port 3000 and a worker; both apply database migrations when they start.
+
+Keep `CREDENTIALS_KEY` safe. It encrypts every saved credential, and losing it makes them unreadable. Compose falls back to development-only keys when these aren't set, so always set them for anything you keep.
 
 ## Run locally
+
+Needs Node 22 or newer and Docker for Postgres.
 
 ```bash
 docker compose up postgres -d
 cp .env.example .env
-# Put a real AUTH_SECRET and a 32-byte base64 CREDENTIALS_KEY in .env
+# Put a real AUTH_SECRET and CREDENTIALS_KEY in .env (openssl rand -base64 32)
+npm install
 npm run db:migrate
 npm run dev
 npm run worker
 ```
 
-Open http://localhost:3000. The worker has to be running or queued runs stay queued.
+Open http://localhost:3000. The worker has to be running or queued runs stay queued. `npm test` runs the tests and `npm run lint` the linter.
 
 `CREDENTIALS_KEY` is `openssl rand -base64 32`. It encrypts integration secrets. Losing it makes saved credentials unreadable.
 
 To rotate it, set `CREDENTIALS_KEY_PREVIOUS` to the old key and `CREDENTIALS_KEY` to a new one, then run `npm run keys:rotate`. It re-encrypts every credential and secret variable in one transaction. While both are set, the app reads values under either key. Remove `CREDENTIALS_KEY_PREVIOUS` once every process has restarted.
 
-## Docker
-
-```bash
-docker compose up --build
-```
-
-Web on port 3000, worker beside it, Postgres on 5432. The web process and the worker also apply migrations when they start, so an upgrade does not depend on remembering `npm run db:migrate`.
+## Workers and pools
 
 A worker with no `WORKER_LABELS` runs workflows whose pool is blank. Set `WORKER_LABELS=acme` on a worker inside a customer's network, and set that workflow's worker pool to `acme`. `WORKER_LABELS=*` takes every pool. A step can name a pool as well. The worker that claims the run has to have every pool the workflow and its steps name, because a run stays on one worker.
+
+## Configuration
+
+Everything is set with environment variables; `.env.example` lists them all with comments. The ones you'll reach for:
+
+| Variable | What it does |
+|---|---|
+| `DATABASE_URL` | Postgres connection string. |
+| `AUTH_SECRET` | Signs sessions. `openssl rand -base64 32`. |
+| `AUTH_URL` | The public address people use, for sign-in callbacks and links. |
+| `CREDENTIALS_KEY` | Encrypts saved credentials. 32 bytes, base64. |
+| `AUTH_OIDC_*`, `LDAP_*` | Single sign-on and directory sign-in. Can also be set in Settings → Authentication. |
+| `ANTHROPIC_API_KEY`, `AI_MODEL` | For AI steps and naming an app's actions with AI. |
+| `WORKER_LABELS` | Which worker pools this worker serves. |
+| `PYTHON_SANDBOX_UID` | Turns on Python code steps, run as this unprivileged user. |
+| `TRUST_PROXY_HOPS` | Reverse proxies in front of TinkerFlow, for rate limiting by client IP. Default 1. |
+| `TINKERFLOW_BREAK_GLASS` | `1` lets local admins sign in with a password when SSO is required and broken. |
 
 ## Security
 
@@ -75,6 +115,10 @@ A tenant can name a parent. The parent's variables apply first. The child overri
 
 A form field can be a dropdown. List choices one per line (`value|Label`), or point the field at a GET action. Label and value paths read each item and default to `name` and `id`.
 
-## Not in this version
+## Not in this version yet
 
-Two-factor sign-in, external secret stores, git sync between environments, a Helm chart, actions built without an OpenAPI file, Postman and GraphQL import, and a remote shared app catalog.
+Git sync between environments, a Helm chart, GraphQL and Postman import, importing n8n or Shuffle workflows, a community pack format, and an AI agent step. The [roadmap](docs/superpowers/specs/2026-12-08-roadmap.md) has the full list.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
