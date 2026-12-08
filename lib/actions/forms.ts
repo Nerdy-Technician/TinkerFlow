@@ -1,5 +1,7 @@
 "use server";
 
+import { headers } from "next/headers";
+import { clientIp, hit, PUBLIC_LIMIT, PUBLIC_WINDOW_MS } from "../security/limits";
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
@@ -30,6 +32,8 @@ export async function createForm() {
 }
 
 export async function submitForm(token: string, formData: FormData) {
+  const limited = await hit(`pub:${token}:${clientIp(await headers())}`, PUBLIC_LIMIT, PUBLIC_WINDOW_MS);
+  if (!limited.allowed) redirect(`/f/${token}?error=${encodeURIComponent(`Too many submissions. Try again in ${limited.retryAfterSec} seconds.`)}`);
   const db = getDb();
   const [workflow] = await db.select().from(workflows).where(eq(workflows.webhookToken, token));
   if (!workflow || workflow.triggerType !== "form") redirect(`/f/${token}?error=This form is not published`);

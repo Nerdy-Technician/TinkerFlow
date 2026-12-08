@@ -3,7 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { FormPreview } from "@/components/form-preview";
 import { submitForm } from "@/lib/actions/forms";
+import { headers } from "next/headers";
 import { getDb } from "@/lib/db/client";
+import { clientIp, hit, PUBLIC_LIMIT, PUBLIC_WINDOW_MS } from "@/lib/security/limits";
 import { workflows } from "@/lib/db/schema";
 import { safeFormNext } from "@/lib/forms/access";
 import { choicesForField } from "@/lib/forms/choices";
@@ -19,6 +21,14 @@ export default async function FormPage({ params, searchParams }: { params: Promi
   const notice = typeof query.notice === "string" ? query.notice : undefined;
   const [workflow] = await getDb().select().from(workflows).where(eq(workflows.webhookToken, token));
   if (!workflow || workflow.triggerType !== "form") notFound();
+  const limited = await hit(`pub:${token}:${clientIp(await headers())}`, PUBLIC_LIMIT, PUBLIC_WINDOW_MS);
+  if (!limited.allowed) {
+    return (
+      <main className="mx-auto grid min-h-full max-w-md content-center gap-4 p-6">
+        <p className="notice notice-bad">Too many requests. Try again in {limited.retryAfterSec} seconds.</p>
+      </main>
+    );
+  }
   const gate = await openForm(workflow);
   const back = safeFormNext(`/f/${token}${queryString(query)}`);
   if (gate.decision === "signin") redirect(`/login?next=${encodeURIComponent(back)}`);

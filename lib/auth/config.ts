@@ -9,6 +9,7 @@ import { getSettings } from "../settings/store";
 import { decideExternalSignIn } from "../settings/values";
 import { authenticateLdap, ldapSettings } from "./ldap";
 import { ldaptsConnection } from "./ldap-client";
+import { clearLimit, hit, isLimited, LOGIN_LIMIT, LOGIN_WINDOW_MS } from "../security/limits";
 import { httpsPicture } from "./avatar";
 import { isOidcConfigured, signInOrBootstrap } from "./login";
 
@@ -22,6 +23,16 @@ class SignInRefused extends CredentialsSignin {
 async function countUsers() {
   const [row] = await getDb().select({ value: count() }).from(users);
   return Number(row?.value ?? 0);
+}
+
+// Ten failed sign-ins for one name in 15 minutes lock that name for the rest of the window.
+async function refuseIfLocked(login: string) {
+  if (await isLimited(`login:${login}`, LOGIN_LIMIT, LOGIN_WINDOW_MS)) throw new SignInRefused("locked");
+}
+
+async function countFailure(login: string, source: string) {
+  const result = await hit(`login:${login}`, LOGIN_LIMIT, LOGIN_WINDOW_MS);
+  if (result.hits === LOGIN_LIMIT) await recordAudit(login, "auth.locked", login, { source, minutes: LOGIN_WINDOW_MS / 60_000 });
 }
 
 async function markLogin(email: string, source: string) {
@@ -65,6 +76,8 @@ const providers: Provider[] = [
       const email = String(credentials?.email ?? "");
       const password = String(credentials?.password ?? "");
       if (!email || !password) return null;
+      const login = email.trim().toLowerCase();
+      await refuseIfLocked(login);
       const db = getDb();
       const user = await signInOrBootstrap(
         { email, password },
@@ -82,7 +95,11 @@ const providers: Provider[] = [
           },
         },
       );
-      if (!user) return null;
+      if (!user) {
+        await countFailure(login, "local");
+        return null;
+      }
+      await clearLimit(`login:${login}`);
       const [row] = await db.select().from(users).where(eq(users.email, user.email));
       if (!row || row.disabledAt) throw new SignInRefused("disabled");
       if (row.role !== "admin" && !(await getSettings()).allowLocalSignIn) throw new SignInRefused("local_off");
@@ -103,6 +120,9 @@ if (ldap) {
         password: { label: "Password", type: "password" },
       },
       authorize: async (credentials) => {
+        const login = String(credentials?.username ?? "").trim().toLowerCase();
+        if (!login) return null;
+        await refuseIfLocked(login);
         const result = await authenticateLdap(
           { username: String(credentials?.username ?? ""), password: String(credentials?.password ?? "") },
           ldap,
@@ -111,7 +131,11 @@ if (ldap) {
           console.error("LDAP sign-in failed", error instanceof Error ? error.message : error);
           return null;
         });
-        if (!result) return null;
+        if (!result) {
+          await countFailure(login, "ldap");
+          return null;
+        }
+        await clearLimit(`login:${login}`);
         const refused = await provisionExternal({ email: result.email, name: result.name, source: "ldap" });
         if (refused) throw new SignInRefused(refused);
         return { id: result.email, email: result.email.toLowerCase(), name: result.name };

@@ -9,6 +9,7 @@ const refusals: Record<string, string> = {
   local_off: "Local sign-in is turned off. Use your directory or identity provider.",
   not_invited: "There is no account for you yet. Ask an admin to add you.",
   domain: "Your email domain is not allowed on this instance.",
+  locked: "Too many failed sign-ins. Try again in 15 minutes.",
 };
 
 export default async function LoginPage({

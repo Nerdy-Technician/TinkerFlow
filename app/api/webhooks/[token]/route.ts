@@ -3,10 +3,13 @@ import { getDb } from "@/lib/db/client";
 import { runSteps, runs, workflows } from "@/lib/db/schema";
 import { processClaimedRun } from "@/lib/runs/process";
 import { insertRunsForWorkflow } from "@/lib/runs/queue";
+import { clientIp, hit, PUBLIC_LIMIT, PUBLIC_WINDOW_MS, tooManyRequests } from "@/lib/security/limits";
 import { verifyWebhook } from "@/lib/webhooks/verify";
 
 export async function POST(request: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
+  const limited = await hit(`pub:${token}:${clientIp(request.headers)}`, PUBLIC_LIMIT, PUBLIC_WINDOW_MS);
+  if (!limited.allowed) return tooManyRequests(limited.retryAfterSec);
   const db = getDb();
   const [workflow] = await db.select().from(workflows).where(eq(workflows.webhookToken, token));
   if (!workflow) return Response.json({ error: "Unknown webhook" }, { status: 404 });

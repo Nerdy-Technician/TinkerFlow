@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { getDb } from "@/lib/db/client";
+import { clientIp, hit, PUBLIC_LIMIT, PUBLIC_WINDOW_MS } from "@/lib/security/limits";
 import { portals, workflows } from "@/lib/db/schema";
 import { safeFormNext } from "@/lib/forms/access";
 import { openForm } from "@/lib/forms/gate";
@@ -13,13 +15,17 @@ export default async function PortalPage({ params }: { params: Promise<{ token: 
   const db = getDb();
   const [portal] = await db.select().from(portals).where(eq(portals.token, token));
   if (!portal) notFound();
+  const limited = await hit(`pub:${token}:${clientIp(await headers())}`, PUBLIC_LIMIT, PUBLIC_WINDOW_MS);
+  if (!limited.allowed) {
+    return <PortalShell name={portal.name} accent={portal.accent}><p className="notice notice-bad">Too many requests. Try again in {limited.retryAfterSec} seconds.</p></PortalShell>;
+  }
   const gate = await openForm({ tenantId: portal.tenantId, formOptions: { access: portal.access } });
   if (gate.decision === "signin") redirect(`/login?next=${encodeURIComponent(safeFormNext(`/p/${token}`))}`);
   if (gate.decision === "closed") {
     return <PortalShell name={portal.name} accent={portal.accent}><p className="notice notice-bad">This app is limited to a tenant, and none is chosen yet.</p></PortalShell>;
   }
   if (gate.decision === "deny") {
-    return <PortalShell name={portal.name} accent={portal.accent}><p className="notice notice-bad">You don't have access to this app.</p></PortalShell>;
+    return <PortalShell name={portal.name} accent={portal.accent}><p className="notice notice-bad">You don&apos;t have access to this app.</p></PortalShell>;
   }
   const ids = Array.isArray(portal.formIds) ? portal.formIds.map(String) : [];
   const forms = ids.length === 0 ? [] : await db.select().from(workflows).where(inArray(workflows.id, ids));

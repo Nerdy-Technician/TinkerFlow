@@ -3,6 +3,7 @@ import { lt } from "drizzle-orm";
 import { recordAudit } from "../audit";
 import { getDb } from "../db/client";
 import { runs, workerHeartbeats } from "../db/schema";
+import { pruneLimits } from "../security/limits";
 import { getSettings } from "../settings/store";
 
 export async function beat(workerId: string, startedAt: Date, runsProcessed: number, labels = "") {
@@ -14,6 +15,7 @@ export async function beat(workerId: string, startedAt: Date, runsProcessed: num
 }
 
 export async function pruneExpiredRuns(): Promise<number> {
+  await pruneLimits();
   const { runRetentionDays } = await getSettings();
   if (runRetentionDays <= 0) return 0;
   const cutoff = new Date(Date.now() - runRetentionDays * 86_400_000);
