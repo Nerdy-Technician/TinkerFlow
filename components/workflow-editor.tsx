@@ -884,21 +884,15 @@ export function WorkflowEditor({
                 <label htmlFor="step-operation" className="label">
                   Action
                 </label>
-                <ActionSelect
+                <ActionDropdown
                   operations={operations}
-                  value={selectedStep.operationId}
-                  integrationId={selectedOperation?.integrationId}
+                  selected={selectedOperation}
+                  disabled={readOnly}
                   onIntegration={(integrationId) => {
                     if (selectedOperation && selectedOperation.integrationId !== integrationId) updateStep(selection.index, { operationId: "" });
                   }}
                   onChange={(operationId) => changeOperation(selection.index, operationId)}
                 />
-                {selectedOperation ? (
-                  <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                    <MethodBadge method={selectedOperation.method} />
-                    <span className="truncate font-mono">{selectedOperation.path}</span>
-                  </p>
-                ) : null}
                 {selectedOperation?.description || selectedOperation?.summary ? <p className="hint">{selectedOperation.description || selectedOperation.summary}</p> : null}
               </div>
                   ) : null}
@@ -916,12 +910,15 @@ export function WorkflowEditor({
                 </p>
               </div>
               <div className="grid gap-1.5">
-                <label htmlFor="step-credential" className="label">
-                  Credential
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="step-credential" className="label">
+                    Authentication
+                  </label>
+                  <CredentialStatus step={selectedStep} operation={selectedOperation} />
+                </div>
                 <select id="step-credential" className="field" value={selectedStep.credentialId} onChange={(event) => updateStep(selection.index, { credentialId: event.target.value })}>
                   <option value="">App default</option>
-                  {credentials.map((credential) => (
+                  {credentials.filter((credential) => !selectedOperation || !credential.integrationId || credential.integrationId === selectedOperation.integrationId).map((credential) => (
                     <option key={credential.id} value={credential.id}>
                       {credential.name}
                     </option>
@@ -1104,6 +1101,75 @@ function Inspector({
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-auto p-4">{children}</div>
       {footer ? <div className="shrink-0 border-t border-line bg-surface p-3">{footer}</div> : null}
     </div>
+  );
+}
+
+function ActionDropdown({
+  operations,
+  selected,
+  disabled,
+  onIntegration,
+  onChange,
+}: {
+  operations: OperationChoice[];
+  selected?: OperationChoice;
+  disabled: boolean;
+  onIntegration: (integrationId: string) => void;
+  onChange: (operationId: string) => void;
+}) {
+  const [open, setOpen] = useState(!selected);
+  return (
+    <div className="grid gap-1.5">
+      <button
+        type="button"
+        id="step-operation"
+        disabled={disabled}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="field flex !h-10 items-center gap-2 text-left"
+      >
+        {selected ? (
+          <>
+            <MethodBadge method={selected.method} />
+            <span className="min-w-0 flex-1 truncate">{selected.label || selected.summary || selected.path}</span>
+          </>
+        ) : (
+          <span className="flex-1 text-muted">Choose an action</span>
+        )}
+        <Icon name="back" className={`h-3.5 w-3.5 text-muted transition-transform ${open ? "rotate-90" : "-rotate-90"}`} />
+      </button>
+      {open ? (
+        <ActionSelect
+          operations={operations}
+          value={selected?.id ?? ""}
+          integrationId={selected?.integrationId}
+          onIntegration={onIntegration}
+          onChange={(operationId) => {
+            onChange(operationId);
+            setOpen(false);
+          }}
+        />
+      ) : selected ? (
+        <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+          <span className="truncate font-mono">{selected.path}</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function CredentialStatus({ step, operation }: { step: StepDraft; operation?: OperationChoice }) {
+  if (!operation) return null;
+  const ok = Boolean(step.credentialId) || operation.hasSecret || operation.authType === "none";
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${ok ? "border-ok/40 text-ok" : "border-warn/50 text-warn"}`}>
+        {operation.authType === "none" && !step.credentialId ? "no auth" : ok ? "saved" : "missing"}
+      </span>
+      <Link href={`/integrations/${operation.integrationId}`} target="_blank" title="Add or change credentials for this app" className="text-[13px] leading-none text-ember hover:text-ink">
+        +
+      </Link>
+    </span>
   );
 }
 

@@ -116,6 +116,8 @@ export type OperationChoice = {
   label: string;
   description: string;
   featured: boolean;
+  authType: string;
+  hasSecret: boolean;
   tags: string[];
   hidden?: boolean;
   parameters: unknown;
