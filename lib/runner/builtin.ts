@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import vm from "node:vm";
 import { evaluateCondition, type Condition } from "./condition";
 import { isLinkLocalAddress, isMetadataAddress, isPrivateAddress } from "./ssrf";
+import { runSandboxedJavaScript } from "./sandbox";
 import { renderTemplate, type TemplateContext } from "./template";
 
 export const builtinKinds = ["http", "code", "set", "filter", "map", "merge", "loop", "switch", "wait", "stop", "workflow", "email", "ssh", "sql", "ai"] as const;
@@ -84,17 +84,8 @@ export function transformStep(kind: string, config: Record<string, unknown>, con
   throw new Error(`Unknown step kind ${kind}.`);
 }
 
-export function runJavaScript(source: string, input: unknown, item: unknown): unknown {
-  if (source.length > MAX_CODE) throw new Error("Code is longer than 16KB.");
-  try {
-    return vm.runInNewContext(
-      `"use strict"; (function(){\n${source}\n})()`,
-      Object.assign(Object.create(null), { input, item }),
-      { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } },
-    );
-  } catch (error) {
-    throw new Error(error instanceof Error ? error.message : "Code failed");
-  }
+export function runJavaScript(source: string, input: unknown, item: unknown): Promise<unknown> {
+  return runSandboxedJavaScript(source, input, item);
 }
 
 export function runPython(source: string, input: unknown, item: unknown): Promise<unknown> {

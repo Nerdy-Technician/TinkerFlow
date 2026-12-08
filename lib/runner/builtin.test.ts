@@ -23,11 +23,11 @@ describe("transform steps", () => {
 });
 
 describe("javascript step", () => {
-  it("returns a value from input and item", () => {
-    expect(runJavaScript("return input.n + item", { n: 2 }, 3)).toBe(5);
+  it("returns a value from input and item", async () => {
+    expect(await runJavaScript("return input.n + item", { n: 2 }, 3)).toBe(5);
   });
 
-  it("does not expose the process object", () => {
-    expect(() => runJavaScript("return process.env", {}, null)).toThrow();
+  it("does not expose the process object", async () => {
+    await expect(runJavaScript("return process.env", {}, null)).rejects.toThrow();
   });
 });
