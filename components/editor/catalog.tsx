@@ -1,0 +1,95 @@
+import type { StepKind, TriggerType } from "@/lib/workflows/types";
+import { Icon, type IconName } from "../ui";
+
+export type BuiltinKind = Exclude<StepKind, "action">;
+
+export const builtinMarks: Record<Exclude<StepKind, "action">, { icon: IconName; tone: string }> = {
+  http: { icon: "globe", tone: "var(--mark-http)" },
+  code: { icon: "braces", tone: "var(--mark-code)" },
+  set: { icon: "sliders", tone: "var(--mark-set)" },
+  filter: { icon: "funnel", tone: "var(--mark-filter)" },
+  map: { icon: "reshape", tone: "var(--mark-map)" },
+  merge: { icon: "fork", tone: "var(--mark-merge)" },
+  loop: { icon: "repeat", tone: "var(--mark-loop)" },
+  switch: { icon: "branch", tone: "var(--mark-switch)" },
+  wait: { icon: "clock", tone: "var(--mark-wait)" },
+  stop: { icon: "halt", tone: "var(--mark-stop)" },
+  workflow: { icon: "flow", tone: "var(--mark-flow)" },
+  email: { icon: "mail", tone: "var(--mark-mail)" },
+  ssh: { icon: "terminal", tone: "var(--mark-ssh)" },
+  sql: { icon: "database", tone: "var(--mark-sql)" },
+  ai: { icon: "spark", tone: "var(--mark-ai)" },
+  respond: { icon: "reply", tone: "var(--mark-reply)" },
+  approval: { icon: "stamp", tone: "var(--mark-approve)" },
+  notify: { icon: "hook", tone: "var(--mark-mail)" },
+  store: { icon: "database", tone: "var(--mark-sql)" },
+};
+
+export function BuiltinMark({ kind, className = "h-6 w-6" }: { kind: Exclude<StepKind, "action">; className?: string }) {
+  const mark = builtinMarks[kind];
+  return (
+    <span className={`inline-flex shrink-0 items-center justify-center rounded-md ${className}`} style={{ background: `color-mix(in srgb, ${mark.tone} 18%, transparent)`, color: mark.tone }}>
+      <Icon name={mark.icon} className="h-3.5 w-3.5" />
+    </span>
+  );
+}
+
+export const builtinLabels: Record<Exclude<StepKind, "action">, string> = {
+  http: "HTTP request",
+  code: "Code",
+  set: "Set fields",
+  filter: "Filter",
+  map: "Map",
+  merge: "Merge",
+  loop: "Loop",
+  switch: "Switch",
+  wait: "Wait",
+  stop: "Stop",
+  workflow: "Sub-workflow",
+  email: "Email",
+  ssh: "SSH",
+  sql: "Database",
+  ai: "AI",
+  respond: "Respond",
+  approval: "Approval",
+  notify: "Notify",
+  store: "Store",
+};
+
+export const builtinConfig: Record<Exclude<StepKind, "action">, string> = {
+  http: '{\n  "method": "GET",\n  "url": "https://",\n  "allowPrivateNetwork": false\n}',
+  code: '{\n  "language": "javascript",\n  "source": "return input"\n}',
+  set: '{\n  "values": {}\n}',
+  filter: '{\n  "items": "{{steps.list.json}}",\n  "where": { "left": "{{item.ok}}", "op": "equals", "right": "true" }\n}',
+  map: '{\n  "items": "{{steps.list.json}}",\n  "as": { "id": "{{item.id}}" }\n}',
+  merge: '{\n  "mode": "concat",\n  "sources": []\n}',
+  loop: '{\n  "items": "{{steps.list.json}}"\n}',
+  switch: '{\n  "value": "{{trigger.body.status}}",\n  "cases": ["open", "closed"]\n}',
+  wait: '{\n  "seconds": 5\n}',
+  stop: '{\n  "message": "Stopped"\n}',
+  workflow: '{\n  "workflowId": "",\n  "input": {}\n}',
+  email: '{\n  "credentialId": "",\n  "to": "",\n  "subject": "",\n  "text": ""\n}',
+  ssh: '{\n  "host": "",\n  "port": 22,\n  "username": "",\n  "command": "",\n  "allowPrivateNetwork": true\n}',
+  sql: '{\n  "query": "select 1",\n  "params": [],\n  "allowPrivateNetwork": true\n}',
+  ai: '{\n  "prompt": ""\n}',
+  respond: '{\n  "status": 200,\n  "body": { "ok": true }\n}',
+  approval: '{\n  "to": "",\n  "credentialId": ""\n}',
+  notify: '{\n  "credentialId": "",\n  "title": "",\n  "text": ""\n}',
+  store: '{\n  "op": "set",\n  "key": "seen.ticket",\n  "value": "{{trigger.body.id}}"\n}',
+};
+
+export const triggerIcons: Record<TriggerType, IconName> = { manual: "hand", webhook: "hook", cron: "clock", form: "upload", error: "bolt", poll: "history", imap: "hook" };
+
+export function triggerLabel(trigger: TriggerType) {
+  if (trigger === "webhook") return "Webhook";
+  if (trigger === "cron") return "Schedule";
+  if (trigger === "form") return "Form";
+  if (trigger === "error") return "On error";
+  if (trigger === "poll") return "App event";
+  if (trigger === "imap") return "Email";
+  return "Manual";
+}
+
+export const popularBuiltins: BuiltinKind[] = ["http", "code", "set", "filter", "loop", "switch", "notify", "approval"];
+export const moreBuiltins: BuiltinKind[] = ["map", "merge", "wait", "stop", "workflow", "email", "ssh", "sql", "ai", "respond", "store"];
+export const triggerTiles: TriggerType[] = ["manual", "webhook", "cron", "form", "poll", "imap", "error"];

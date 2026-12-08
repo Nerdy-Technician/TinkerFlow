@@ -33,8 +33,34 @@ const groups: { label: string; links: { href: string; label: string; icon: IconN
   },
 ];
 
-export function SideNav() {
+// The workflow editor takes the whole screen, so the app navigation shrinks to an icon rail there.
+export function isEditorPath(pathname: string) {
+  return /^\/workflows\/(?!$)[^/]+$/.test(pathname);
+}
+
+export function SideNav({ compact = false }: { compact?: boolean }) {
   const pathname = usePathname();
+  if (compact) {
+    return (
+      <nav className="grid justify-items-center gap-1">
+        {groups.flatMap((group) => group.links).map((link) => {
+          const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
+          return (
+            <Link
+              key={link.href}
+              href={link.href}
+              title={link.label}
+              aria-label={link.label}
+              aria-current={active ? "page" : undefined}
+              className={`flex h-9 w-9 items-center justify-center rounded-md ${active ? "bg-white/8 text-ember" : "text-nav-muted hover:bg-white/5 hover:text-nav-ink"}`}
+            >
+              <Icon name={link.icon} className="h-4 w-4" />
+            </Link>
+          );
+        })}
+      </nav>
+    );
+  }
 
   return (
     <nav className="grid gap-4">

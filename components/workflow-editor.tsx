@@ -1,103 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { restoreWorkflowVersion, saveWorkflow } from "@/lib/actions/workflows";
+import { loadDebugRuns, type DebugRun, type DebugStep } from "@/lib/actions/debug";
 import { testStep } from "@/lib/actions/test-step";
+import { emptyHistory, record, redo, stepStatuses, undo } from "@/lib/workflows/editor-state";
 import { conditionOperators, type ConditionOperator } from "@/lib/runner/condition";
 import { sampleExpressions } from "@/lib/workflows/fields";
 import { renameInEdges } from "@/lib/workflows/graph";
 import { actionKeyBase, keyIsAutomatic, uniqueStepKey } from "@/lib/workflows/step-key";
 import { variableSuggestions } from "@/lib/workflows/inputs";
-import { stepKinds, type FormAccess, type FormField, type FormOptions, type StepKind } from "@/lib/workflows/types";
+import { stepKinds, type FormAccess, type FormField, type FormOptions } from "@/lib/workflows/types";
 import type { EdgeDraft, EdgeOutcome, OperationChoice, StepDraft, TriggerType, WorkflowDraft } from "@/lib/workflows/types";
 import { ActionSelect } from "./action-select";
 import { FormDesigner, FormFieldInspector, FormSettingsInspector } from "./form-designer";
 import { AppMark } from "./app-mark";
-import { FlowCanvas, type CanvasSelection } from "./flow-canvas";
+import { builtinConfig, builtinLabels, builtinMarks, BuiltinMark, triggerIcons, triggerLabel, type BuiltinKind } from "./editor/catalog";
+import { DebugPanel } from "./editor/debug-panel";
+import { LeftPanel } from "./editor/left-panel";
+import { FlowCanvas, type CanvasSelection, type DragPayload, type FitOptions } from "./flow-canvas";
 import { StepInputs } from "./step-inputs";
 import { Icon, MethodBadge, StatusBadge, type IconName } from "./ui";
+
+const STEP_GAP = 130;
+
+type Snapshot = { steps: StepDraft[]; edges: EdgeDraft[] };
 
 const emptyTemplate = `{
   "path": {},
   "query": {},
   "body": {}
 }`;
-
-const builtinMarks: Record<Exclude<StepKind, "action">, { icon: IconName; tone: string }> = {
-  http: { icon: "globe", tone: "var(--mark-http)" },
-  code: { icon: "braces", tone: "var(--mark-code)" },
-  set: { icon: "sliders", tone: "var(--mark-set)" },
-  filter: { icon: "funnel", tone: "var(--mark-filter)" },
-  map: { icon: "reshape", tone: "var(--mark-map)" },
-  merge: { icon: "fork", tone: "var(--mark-merge)" },
-  loop: { icon: "repeat", tone: "var(--mark-loop)" },
-  switch: { icon: "branch", tone: "var(--mark-switch)" },
-  wait: { icon: "clock", tone: "var(--mark-wait)" },
-  stop: { icon: "halt", tone: "var(--mark-stop)" },
-  workflow: { icon: "flow", tone: "var(--mark-flow)" },
-  email: { icon: "mail", tone: "var(--mark-mail)" },
-  ssh: { icon: "terminal", tone: "var(--mark-ssh)" },
-  sql: { icon: "database", tone: "var(--mark-sql)" },
-  ai: { icon: "spark", tone: "var(--mark-ai)" },
-  respond: { icon: "reply", tone: "var(--mark-reply)" },
-  approval: { icon: "stamp", tone: "var(--mark-approve)" },
-  notify: { icon: "hook", tone: "var(--mark-mail)" },
-  store: { icon: "database", tone: "var(--mark-sql)" },
-};
-
-function BuiltinMark({ kind, className = "h-6 w-6" }: { kind: Exclude<StepKind, "action">; className?: string }) {
-  const mark = builtinMarks[kind];
-  return (
-    <span className={`inline-flex shrink-0 items-center justify-center rounded-md ${className}`} style={{ background: `color-mix(in srgb, ${mark.tone} 18%, transparent)`, color: mark.tone }}>
-      <Icon name={mark.icon} className="h-3.5 w-3.5" />
-    </span>
-  );
-}
-
-const builtinLabels: Record<Exclude<StepKind, "action">, string> = {
-  http: "HTTP request",
-  code: "Code",
-  set: "Set fields",
-  filter: "Filter",
-  map: "Map",
-  merge: "Merge",
-  loop: "Loop",
-  switch: "Switch",
-  wait: "Wait",
-  stop: "Stop",
-  workflow: "Sub-workflow",
-  email: "Email",
-  ssh: "SSH",
-  sql: "Database",
-  ai: "AI",
-  respond: "Respond",
-  approval: "Approval",
-  notify: "Notify",
-  store: "Store",
-};
-
-const builtinConfig: Record<Exclude<StepKind, "action">, string> = {
-  http: '{\n  "method": "GET",\n  "url": "https://",\n  "allowPrivateNetwork": false\n}',
-  code: '{\n  "language": "javascript",\n  "source": "return input"\n}',
-  set: '{\n  "values": {}\n}',
-  filter: '{\n  "items": "{{steps.list.json}}",\n  "where": { "left": "{{item.ok}}", "op": "equals", "right": "true" }\n}',
-  map: '{\n  "items": "{{steps.list.json}}",\n  "as": { "id": "{{item.id}}" }\n}',
-  merge: '{\n  "mode": "concat",\n  "sources": []\n}',
-  loop: '{\n  "items": "{{steps.list.json}}"\n}',
-  switch: '{\n  "value": "{{trigger.body.status}}",\n  "cases": ["open", "closed"]\n}',
-  wait: '{\n  "seconds": 5\n}',
-  stop: '{\n  "message": "Stopped"\n}',
-  workflow: '{\n  "workflowId": "",\n  "input": {}\n}',
-  email: '{\n  "credentialId": "",\n  "to": "",\n  "subject": "",\n  "text": ""\n}',
-  ssh: '{\n  "host": "",\n  "port": 22,\n  "username": "",\n  "command": "",\n  "allowPrivateNetwork": true\n}',
-  sql: '{\n  "query": "select 1",\n  "params": [],\n  "allowPrivateNetwork": true\n}',
-  ai: '{\n  "prompt": ""\n}',
-  respond: '{\n  "status": 200,\n  "body": { "ok": true }\n}',
-  approval: '{\n  "to": "",\n  "credentialId": ""\n}',
-  notify: '{\n  "credentialId": "",\n  "title": "",\n  "text": ""\n}',
-  store: '{\n  "op": "set",\n  "key": "seen.ticket",\n  "value": "{{trigger.body.id}}"\n}',
-};
 
 const operatorLabels: Record<ConditionOperator, string> = {
   equals: "equals",
@@ -109,7 +43,6 @@ const operatorLabels: Record<ConditionOperator, string> = {
   lt: "is less than",
 };
 
-const triggerIcons: Record<TriggerType, IconName> = { manual: "hand", webhook: "hook", cron: "clock", form: "upload", error: "bolt", poll: "history", imap: "hook" };
 
 type RunLink = { id: string; status: string; createdAt: string };
 
@@ -174,40 +107,175 @@ export function WorkflowEditor({
   const [compareId, setCompareId] = useState<string | null>(null);
   const [sampleBody, setSampleBody] = useState("{\n}");
   const [testOutput, setTestOutput] = useState("");
-  const [selection, setSelection] = useState<CanvasSelection>({ kind: "trigger" });
+  const [selection, setSelection] = useState<CanvasSelection>({ kind: "none" });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [mode, setMode] = useState<"build" | "debug">("build");
+  const [stepTab, setStepTab] = useState<"Setup" | "Configuration">("Setup");
+  const [triggerTab, setTriggerTab] = useState<"Setup" | "Settings">("Setup");
+  const [debugRuns, setDebugRuns] = useState<DebugRun[] | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [debugNow, setDebugNow] = useState(() => new Date(0));
+  const [history, setHistory] = useState(() => emptyHistory<Snapshot>());
+  const formRef = useRef<HTMLFormElement>(null);
+  const flowRef = useRef<{ fitView: (options?: FitOptions) => void } | null>(null);
+  const lastRecorded = useRef(0);
+  const selectedRun = debugRuns?.find((run) => run.id === selectedRunId) ?? null;
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
 
-  function addOperation(operation: OperationChoice) {
-    const base = actionKeyBase(operation);
+  // Every structural change goes through here so it can be undone. Typing in one field
+  // within a second of the last change counts as the same change.
+  function remember() {
+    const now = Date.now();
+    if (now - lastRecorded.current > 1000) setHistory((current) => record(current, { steps, edges }));
+    lastRecorded.current = now;
+  }
+
+  function doUndo() {
+    const back = undo(history, { steps, edges });
+    if (!back) return;
+    setHistory(back.history);
+    setSteps(back.value.steps);
+    setEdges(back.value.edges);
+    lastRecorded.current = 0;
+    setSelection({ kind: "none" });
+  }
+
+  function doRedo() {
+    const forward = redo(history, { steps, edges });
+    if (!forward) return;
+    setHistory(forward.history);
+    setSteps(forward.value.steps);
+    setEdges(forward.value.edges);
+    lastRecorded.current = 0;
+    setSelection({ kind: "none" });
+  }
+
+  async function openDebug() {
+    setMode("debug");
+    setSelection({ kind: "none" });
+    if (!workflow.id) return;
+    setDebugRuns(null);
+    const loaded = await loadDebugRuns(workflow.id);
+    setDebugNow(new Date());
+    setDebugRuns(loaded);
+    setSelectedRunId((current) => current ?? loaded[0]?.id ?? null);
+  }
+
+  async function runTest(step: StepDraft) {
+    const pins: Record<string, unknown> = {};
+    for (const other of steps) {
+      if (!other.pinned?.trim() || other.stepKey === step.stepKey) continue;
+      try {
+        pins[other.stepKey] = JSON.parse(other.pinned);
+      } catch {
+        setTestOutput(`The pinned sample on ${other.stepKey} is not JSON.`);
+        return;
+      }
+    }
+    setTesting(true);
+    const result = await testStep({ step: { ...step, pinned: "" }, triggerBody: sampleBody, pins });
+    setTesting(false);
+    setTestOutput(result.error ?? JSON.stringify(result.output, null, 2));
+  }
+
+  function nextKey(base: string) {
     let key = base;
     let suffix = 2;
     while (steps.some((step) => step.stepKey === key)) {
       key = `${base}${suffix}`;
       suffix += 1;
     }
+    return key;
+  }
+
+  // New steps go after the selected step (and link from it), or at the end of the row.
+  function placeNew(position?: { x: number; y: number }) {
     const anchor = selection.kind === "step" ? steps[selection.index] : undefined;
-    const from = anchor?.stepKey ?? (selection.kind === "trigger" ? "trigger" : null);
+    const from = position ? null : (anchor?.stepKey ?? (selection.kind === "trigger" ? "trigger" : null));
     const furthest = Math.max(0, ...steps.map((step) => step.x ?? 0));
-    const x = anchor ? (anchor.x ?? 0) + 280 : furthest + 280;
-    const y = anchor?.y ?? 0;
-    setSteps([...steps, { stepKey: key, kind: "action", operationId: operation.id, credentialId: "", config: "{}", inputTemplate: emptyTemplate, retries: 0, timeoutMs: 30000, x, y }]);
-    if (from) setEdges([...edges, { from, to: key, on: from === "trigger" ? "always" : "success", port: portFor(steps.find((step) => step.stepKey === from)) }]);
+    const x = position?.x ?? (anchor ? (anchor.x ?? 0) + STEP_GAP : furthest + STEP_GAP);
+    const y = position?.y ?? anchor?.y ?? 0;
+    return { from, x, y };
+  }
+
+  function addStep(step: StepDraft, from: string | null) {
+    remember();
+    setSteps([...steps, step]);
+    if (from) setEdges([...edges, { from, to: step.stepKey, on: from === "trigger" ? "always" : "success", port: portFor(steps.find((item) => item.stepKey === from)) }]);
+    setSelection({ kind: "step", index: steps.length });
+    setStepTab(step.kind === "action" ? "Configuration" : "Configuration");
+    setMode("build");
+  }
+
+  function addOperation(operation: OperationChoice, position?: { x: number; y: number }) {
+    const { from, x, y } = placeNew(position);
+    addStep({ stepKey: nextKey(actionKeyBase(operation)), kind: "action", operationId: operation.id, credentialId: "", config: "{}", inputTemplate: emptyTemplate, retries: 0, timeoutMs: 30000, x, y }, from);
+  }
+
+  function addBuiltin(kind: BuiltinKind, position?: { x: number; y: number }) {
+    const { from, x, y } = placeNew(position);
+    addStep({ stepKey: nextKey(kind), kind, operationId: "", credentialId: "", config: builtinConfig[kind], inputTemplate: "{}", retries: 0, timeoutMs: 30000, x, y }, from);
+  }
+
+  function dropOnCanvas(payload: DragPayload, position: { x: number; y: number }) {
+    if (payload.kind === "action") {
+      const operation = operations.find((item) => item.id === payload.operationId);
+      if (operation) addOperation(operation, position);
+    } else if ((stepKinds as readonly string[]).includes(payload.builtin) && payload.builtin !== "action") {
+      addBuiltin(payload.builtin as BuiltinKind, position);
+    }
+  }
+
+  function duplicateStep(index: number) {
+    const source = steps[index];
+    if (!source) return;
+    remember();
+    const copy = { ...source, stepKey: nextKey(source.stepKey.replace(/\d+$/, "") || "step"), keyManual: false, x: (source.x ?? 0) + 40, y: (source.y ?? 0) + 90 };
+    setSteps([...steps, copy]);
     setSelection({ kind: "step", index: steps.length });
   }
 
-  function addBuiltin(kind: Exclude<StepKind, "action">) {
-    const base = kind;
-    let key: string = base;
-    let suffix = 2;
-    while (steps.some((step) => step.stepKey === key)) {
-      key = `${base}${suffix}`;
-      suffix += 1;
+  function deleteSelection() {
+    if (selection.kind === "step") removeStep(selection.index);
+    if (selection.kind === "edge") {
+      remember();
+      setEdges((current) => current.filter((_, other) => other !== selection.index));
+      setSelection({ kind: "none" });
     }
-    const furthest = Math.max(0, ...steps.map((step) => step.x ?? 0));
-    setSteps([...steps, { stepKey: key, kind, operationId: "", credentialId: "", config: builtinConfig[kind], inputTemplate: "{}", retries: 0, timeoutMs: 30000, x: furthest + 280, y: 0 }]);
-    setSelection({ kind: "step", index: steps.length });
   }
+
+  // Keyboard: Delete, Ctrl/Cmd+S, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Escape. Not while typing in a field.
+  const keys = useRef({ deleteSelection, doUndo, doRedo });
+  useEffect(() => {
+    keys.current = { deleteSelection, doUndo, doRedo };
+  });
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing = Boolean(target?.closest("input, textarea, select, [contenteditable=true]"));
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!readOnly) formRef.current?.requestSubmit();
+      } else if (typing) {
+        return;
+      } else if (mod && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (readOnly) return;
+        if (event.shiftKey) keys.current.doRedo();
+        else keys.current.doUndo();
+      } else if ((event.key === "Delete" || event.key === "Backspace") && !readOnly) {
+        keys.current.deleteSelection();
+      } else if (event.key === "Escape") {
+        setSelection({ kind: "none" });
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [readOnly]);
 
   function changeOperation(index: number, operationId: string) {
     const step = steps[index];
@@ -227,6 +295,7 @@ export function WorkflowEditor({
   }
 
   function updateStep(index: number, patch: Partial<StepDraft>) {
+    remember();
     setSteps((current) => current.map((step, stepIndex) => (stepIndex === index ? { ...step, ...patch } : step)));
   }
 
@@ -239,10 +308,11 @@ export function WorkflowEditor({
   }
 
   function removeStep(index: number) {
+    remember();
     const key = steps[index]?.stepKey;
     setSteps((current) => current.filter((_, other) => other !== index));
     setEdges((current) => current.filter((edge) => edge.from !== key && edge.to !== key));
-    setSelection({ kind: "trigger" });
+    setSelection({ kind: "none" });
   }
 
   function connect(from: string, to: string) {
@@ -250,11 +320,13 @@ export function WorkflowEditor({
     const on: EdgeOutcome = from === "trigger" ? "always" : "success";
     const port = portFor(steps.find((step) => step.stepKey === from));
     if (edges.some((edge) => edge.from === from && edge.to === to && edge.on === on && (edge.port ?? "") === port)) return;
+    remember();
     setEdges([...edges, { from, to, on, port }]);
     setSelection({ kind: "edge", index: edges.length });
   }
 
   function updateEdge(index: number, patch: Partial<EdgeDraft>) {
+    remember();
     setEdges((current) => current.map((edge, other) => (other === index ? { ...edge, ...patch } : edge)));
   }
 
@@ -277,7 +349,8 @@ export function WorkflowEditor({
 
   return (
     <form
-      className="flex h-full min-h-0 flex-col"
+      ref={formRef}
+      className="flex h-full min-h-0 flex-col lg:flex-row"
       action={async () => {
         setSaving(true);
         const result = await saveWorkflow({
@@ -307,81 +380,25 @@ export function WorkflowEditor({
         setError(result?.error ?? null);
       }}
     >
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-3">
-        <Link href="/workflows" className="btn btn-ghost btn-sm !px-1.5" title="Back to workflows">
-          <Icon name="back" className="h-4 w-4" />
-          <span className="sr-only">Workflows</span>
-        </Link>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="hidden text-[13px] text-muted sm:inline">Workflows /</span>
-          <input
-            name="name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Untitled workflow"
-            aria-label="Workflow name"
-            className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-[15px] font-semibold outline-none hover:border-line focus:border-ember focus:ring-2 focus:ring-ember/20"
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          {error ? <span className="notice notice-bad max-w-72 truncate !py-1 text-xs" title={error}>{error}</span> : null}
-          {trigger === "form" ? (
-            <div className="segmented" role="group" aria-label="Designer">
-              <button type="button" data-active={design === "form"} onClick={() => setDesign("form")}>
-                Form
-              </button>
-              <button type="button" data-active={design === "canvas"} onClick={() => setDesign("canvas")}>
-                Workflow
-              </button>
-            </div>
-          ) : null}
-          <span className="hidden font-mono text-[11px] text-muted md:inline">
-            {steps.length} {steps.length === 1 ? "step" : "steps"} · {edges.length} {edges.length === 1 ? "link" : "links"}
-          </span>
-          {readOnly ? <span className="rounded border border-line px-1.5 py-0.5 font-mono text-[10.5px] text-muted uppercase">read only</span> : null}
-          {deleteAction && !readOnly ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`Delete ${name || "this workflow"} and its run history?`)) deleteAction(new FormData());
-              }}
-              className="btn btn-ghost btn-sm hover:!text-bad"
-              title="Delete workflow"
-            >
-              <Icon name="trash" className="h-3.5 w-3.5" />
-              Delete
-            </button>
-          ) : null}
-          {duplicateAction && !readOnly ? (
-            <button type="button" className="btn btn-sm" title="Duplicate workflow" onClick={() => duplicateAction(new FormData())}>
-              <Icon name="copy" className="h-3.5 w-3.5" />
-              <span className="sr-only">Duplicate</span>
-            </button>
-          ) : null}
-          {workflow.id ? (
-            <Link href={`/workflows/${workflow.id}/runs`} className="btn btn-sm">
-              <Icon name="history" className="h-3.5 w-3.5" />
-              Runs
-            </Link>
-          ) : null}
-          {readOnly ? null : (
-            <button type="submit" className="btn btn-sm" disabled={saving}>
-              {saving ? "Saving…" : "Save"}
-            </button>
-          )}
-          {runAction ? (
-            <button formAction={runAction} className="btn btn-primary btn-sm">
-              <Icon name="play" className="h-3 w-3" />
-              Execute
-            </button>
-          ) : null}
-        </div>
-      </header>
+      {trigger === "form" && design === "form" ? null : (
+        <LeftPanel
+          operations={operations}
+          trigger={trigger}
+          variables={variableSuggestions(selectedStep ? upstream(selectedStep.stepKey) : steps.map((step) => step.stepKey), variableNames)}
+          readOnly={readOnly}
+          onAction={addOperation}
+          onBuiltin={addBuiltin}
+          onTrigger={(next) => {
+            setTrigger(next);
+            setSelection({ kind: "trigger" });
+            if (next === "form") setDesign("form");
+          }}
+        />
+      )}
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {trigger === "form" && design === "form" ? null : <AppsPanel operations={operations} onPick={addOperation} onBuiltin={readOnly ? undefined : addBuiltin} anchor={selection.kind === "step" ? selectedStep?.stepKey : selection.kind === "trigger" ? "trigger" : undefined} />}
-        <div className="relative min-h-80 min-w-0 flex-1">
-          {trigger === "form" && design === "form" ? (
+      <div className="relative min-h-96 min-w-0 flex-1 bg-bg">
+        {trigger === "form" && design === "form" ? (
+          <div className="h-full pt-14">
             <FormDesigner
               name={name}
               title={formTitle}
@@ -396,18 +413,17 @@ export function WorkflowEditor({
               onFocus={setFormFocus}
               onChange={setFormFields}
             />
-          ) : (
-          <>
+          </div>
+        ) : (
           <FlowCanvas
-            trigger={{ title: triggerLabel(trigger), detail: trigger === "cron" ? cron || "Add a schedule" : "Starts this workflow", icon: triggerIcons[trigger] }}
+            trigger={{ label: triggerLabel(trigger), icon: triggerIcons[trigger] }}
             steps={steps.map((step) => {
               const operation = operations.find((item) => item.id === step.operationId);
               return {
                 key: step.stepKey,
-                kicker: step.kind === "action" ? operation?.method ?? "—" : builtinLabels[step.kind],
-                title: step.stepKey || "unnamed",
-                detail: step.kind === "action" ? (operation ? `${operation.integrationName} ${operation.path}` : "Choose an action") : "",
+                label: step.stepKey || "unnamed",
                 iconSrc: operation?.iconSrc,
+                appName: operation?.integrationName,
                 mark: step.kind === "action" ? undefined : builtinMarks[step.kind].icon,
                 markTone: step.kind === "action" ? undefined : builtinMarks[step.kind].tone,
                 x: step.x ?? 0,
@@ -416,20 +432,198 @@ export function WorkflowEditor({
             })}
             edges={edges}
             selection={selection}
+            statuses={mode === "debug" && selectedRun ? stepStatuses(selectedRun.steps) : undefined}
+            readOnly={readOnly || mode === "debug"}
             onSelect={setSelection}
             onMove={(index, x, y) => updateStep(index, { x, y })}
             onConnect={connect}
+            onDuplicate={duplicateStep}
+            onRemove={removeStep}
+            onDrop={dropOnCanvas}
+            onReady={(instance) => {
+              flowRef.current = instance;
+            }}
           />
-          {steps.length === 0 ? (
-            <p className="pointer-events-none absolute inset-x-0 bottom-6 mx-auto w-fit rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-muted shadow-sm">
-              Pick an action from the apps panel. Drag from a dot to link steps.
-            </p>
-          ) : null}
-          <Legend />
-          </>
-          )}
+        )}
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3">
+          <div className="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-lg bg-bg/80 pr-1 backdrop-blur">
+            <Link href="/workflows" className="btn btn-ghost btn-sm !px-1.5" title="Back to workflows">
+              <Icon name="back" className="h-4 w-4" />
+              <span className="sr-only">Workflows</span>
+            </Link>
+            <Icon name="pencil" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <input
+              name="name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Untitled workflow"
+              aria-label="Workflow name"
+              readOnly={readOnly}
+              className="h-8 w-72 max-w-[40vw] min-w-0 rounded-md border border-transparent bg-transparent px-1 text-[17px] font-semibold outline-none hover:border-line focus:border-ember focus:ring-2 focus:ring-ember/20"
+            />
+          </div>
+          <div className="pointer-events-auto flex items-center gap-2">
+            {trigger === "form" ? (
+              <div className="segmented shadow-sm" role="group" aria-label="Designer">
+                <button type="button" data-active={design === "form"} onClick={() => setDesign("form")}>
+                  Form
+                </button>
+                <button type="button" data-active={design === "canvas"} onClick={() => setDesign("canvas")}>
+                  Workflow
+                </button>
+              </div>
+            ) : null}
+            <div className="segmented shadow-sm" role="group" aria-label="Mode">
+              <button type="button" data-active={mode === "build"} onClick={() => setMode("build")} className="gap-1.5">
+                <Icon name="wrench" className="h-3.5 w-3.5" />
+                Build
+              </button>
+              <button type="button" data-active={mode === "debug"} onClick={openDebug} className="gap-1.5" disabled={!workflow.id}>
+                <Icon name="bug" className="h-3.5 w-3.5" />
+                Debug
+              </button>
+            </div>
+          </div>
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelection({ kind: "trigger" })}
+              title="Worker pool: where this workflow runs. Change it in the trigger's Settings."
+              className="flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs shadow-sm"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+              <span className="text-muted">Runs on</span>
+              <span className="font-mono">{workerLabel || "Default"}</span>
+            </button>
+            <details className="relative">
+              <summary className="btn btn-sm list-none !px-2 shadow-sm" title="More">
+                <Icon name="more" className="h-4 w-4" />
+              </summary>
+              <div className="absolute right-0 z-30 mt-1 grid w-48 gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-lg">
+                {workflow.id ? (
+                  <Link href={`/workflows/${workflow.id}/runs`} className="rounded px-2 py-1.5 text-[13px] hover:bg-sunken">
+                    All runs
+                  </Link>
+                ) : null}
+                {workflow.id ? (
+                  <a href={`/api/workflows/${workflow.id}/export`} className="rounded px-2 py-1.5 text-[13px] hover:bg-sunken">
+                    Export JSON
+                  </a>
+                ) : null}
+                {duplicateAction && !readOnly ? (
+                  <button type="button" className="rounded px-2 py-1.5 text-left text-[13px] hover:bg-sunken" onClick={() => duplicateAction(new FormData())}>
+                    Duplicate
+                  </button>
+                ) : null}
+                {deleteAction && !readOnly ? (
+                  <button
+                    type="button"
+                    className="rounded px-2 py-1.5 text-left text-[13px] text-bad hover:bg-bad/10"
+                    onClick={() => {
+                      if (window.confirm(`Delete ${name || "this workflow"} and its run history?`)) deleteAction(new FormData());
+                    }}
+                  >
+                    Delete workflow
+                  </button>
+                ) : null}
+              </div>
+            </details>
+          </div>
         </div>
 
+        {steps.length === 0 && !(trigger === "form" && design === "form") ? (
+          <p className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto mt-16 w-fit rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-muted shadow-sm">
+            Drag a tile or an app action onto the canvas. Drag from a dot to link steps.
+          </p>
+        ) : null}
+
+        {error ? (
+          <p className="notice notice-bad absolute top-16 left-1/2 max-w-md -translate-x-1/2 shadow-sm" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="absolute bottom-4 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+          {runAction ? (
+            <button formAction={runAction} className="btn btn-primary btn-sm !h-9 !w-9 !p-0" title="Execute with the sample input">
+              <Icon name="play" className="h-4 w-4" />
+              <span className="sr-only">Execute</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm !h-9 !w-9 !p-0"
+            title={selectedStep ? `Test ${selectedStep.stepKey} with the sample input` : "Select a step to test it"}
+            disabled={!selectedStep || readOnly}
+            onClick={() => selectedStep && runTest(selectedStep)}
+          >
+            <Icon name="runner" className="h-4 w-4" />
+            <span className="sr-only">Test the selected step</span>
+          </button>
+          <input
+            name="sampleBody"
+            value={sampleBody}
+            onChange={(event) => setSampleBody(event.target.value)}
+            placeholder='Sample input, e.g. {"id": 1}'
+            aria-label="Sample input"
+            title="Sent as the trigger body when you execute or test"
+            className="field !h-9 w-56 font-mono !text-xs"
+          />
+          {readOnly ? null : (
+            <button type="submit" className="btn btn-sm !h-9 gap-1.5" disabled={saving} title="Save (Ctrl+S)">
+              <Icon name="save" className="h-4 w-4" />
+              {saving ? "Saving…" : "Save"}
+            </button>
+          )}
+          <span className="mx-1 h-6 w-px bg-line" />
+          <ToolButton icon="undo" label="Undo (Ctrl+Z)" disabled={readOnly || !canUndo} onClick={doUndo} />
+          <ToolButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={readOnly || !canRedo} onClick={doRedo} />
+          <ToolButton icon="fit" label="Fit to screen" onClick={() => flowRef.current?.fitView({ padding: 0.35, maxZoom: 1.2, duration: 200 })} />
+          <ToolButton icon="trash" label="Delete selected (Delete)" disabled={readOnly || (selection.kind !== "step" && selection.kind !== "edge")} onClick={deleteSelection} />
+          <details className="relative">
+            <summary className="btn btn-ghost btn-sm list-none !h-9 !w-9 !p-0" title="Version history">
+              <Icon name="history" className="h-4 w-4" />
+            </summary>
+            <div className="absolute right-0 bottom-11 z-30 grid w-80 gap-2 rounded-lg border border-line bg-surface p-3 shadow-lg">
+              {versions.length === 0 ? <p className="hint">Versions appear here each time you save.</p> : null}
+              {versions.length > 0 ? (
+                <div className="grid gap-1">
+                  <span className="label">Versions</span>
+                  {versions.slice(0, 8).map((version) => {
+                    const currentKeys = new Set(steps.map((step) => step.stepKey));
+                    const previousKeys = new Set(version.steps.map((step) => step.stepKey));
+                    const added = [...currentKeys].filter((key) => !previousKeys.has(key));
+                    const removed = [...previousKeys].filter((key) => !currentKeys.has(key));
+                    return (
+                      <div key={version.id} className="grid gap-1">
+                        <div className="flex items-center gap-1">
+                          <button type="button" className="btn btn-ghost btn-sm min-w-0 flex-1 justify-between" onClick={() => setCompareId(compareId === version.id ? null : version.id)}>
+                            <span className="truncate">{version.name}</span>
+                            <span className="text-muted">{version.createdAt}</span>
+                          </button>
+                          <button type="button" className="btn btn-sm" onClick={() => restoreWorkflowVersion(version.id)}>
+                            Restore
+                          </button>
+                        </div>
+                        {compareId === version.id ? (
+                          <p className="hint">
+                            {added.length === 0 && removed.length === 0
+                              ? "Same step keys as this version."
+                              : `${removed.length ? `Only in this version: ${removed.join(", ")}. ` : ""}${added.length ? `Only in the editor: ${added.join(", ")}.` : ""}`}
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          </details>
+        </div>
+      </div>
+
+      {trigger === "form" && design === "form" ? (
         <aside className="max-h-[50vh] w-full shrink-0 overflow-auto border-t border-line bg-surface lg:max-h-none lg:w-[22rem] lg:border-t-0 lg:border-l">
           {trigger === "form" && design === "form" && typeof formFocus === "number" && formFields[formFocus] ? (
             <FormFieldInspector
@@ -471,24 +665,57 @@ export function WorkflowEditor({
                 if (patch.wait !== undefined) setFormWait(patch.wait);
               }}
             />
-          ) : selection.kind === "trigger" ? (
-            <Inspector kicker="Trigger" title={triggerLabel(trigger)} icon={triggerIcons[trigger]}>
-              <div className="grid gap-1.5">
-                <span className="label">How this workflow starts</span>
-                <select id="workflow-trigger" aria-label="Trigger" className="field" value={trigger} onChange={(event) => {
-                  const next = event.target.value as TriggerType;
-                  setTrigger(next);
-                  if (next === "form") setDesign("form");
-                }}>
-                  <option value="manual">Manual</option>
-                  <option value="webhook">Webhook</option>
-                  <option value="cron">Schedule</option>
-                  <option value="form">Form</option>
-                  <option value="error">When a workflow fails</option>
-                  <option value="poll">App event (poll)</option>
-                  <option value="imap">Email (IMAP)</option>
-                </select>
-              </div>
+          ) : null}
+        </aside>
+      ) : mode === "debug" ? (
+        <aside className="max-h-[50vh] w-full shrink-0 overflow-auto border-t border-line bg-surface lg:max-h-none lg:w-[22rem] lg:border-t-0 lg:border-l">
+          {selection.kind === "step" && selectedStep && selectedRun ? (
+            <RunStepDetail
+              stepKey={selectedStep.stepKey}
+              step={selectedRun.steps.filter((item) => item.stepKey === selectedStep.stepKey).at(-1)}
+              onBack={() => setSelection({ kind: "none" })}
+            />
+          ) : (
+            <DebugPanel
+              runs={debugRuns ?? []}
+              stepKeys={steps.map((step) => step.stepKey)}
+              selectedId={selectedRunId}
+              loading={debugRuns === null}
+              now={debugNow}
+              onSelect={setSelectedRunId}
+            />
+          )}
+        </aside>
+      ) : selection.kind === "none" ? null : (
+        <aside className="flex max-h-[60vh] w-full shrink-0 flex-col border-t border-line bg-surface lg:max-h-none lg:w-[24rem] lg:border-t-0 lg:border-l">
+          {selection.kind === "trigger" ? (
+            <Inspector
+              kicker="Trigger"
+              title={triggerLabel(trigger)}
+              icon={triggerIcons[trigger]}
+              tabs={["Setup", "Settings"]}
+              tab={triggerTab}
+              onTab={(next) => setTriggerTab(next as "Setup" | "Settings")}
+              onClose={() => setSelection({ kind: "none" })}
+            >
+              {triggerTab === "Setup" ? (
+                <>
+                  <div className="grid gap-1.5">
+                    <span className="label">How this workflow starts</span>
+                    <select id="workflow-trigger" aria-label="Trigger" className="field" value={trigger} onChange={(event) => {
+                      const next = event.target.value as TriggerType;
+                      setTrigger(next);
+                      if (next === "form") setDesign("form");
+                    }}>
+                      <option value="manual">Manual</option>
+                      <option value="webhook">Webhook</option>
+                      <option value="cron">Schedule</option>
+                      <option value="form">Form</option>
+                      <option value="error">When a workflow fails</option>
+                      <option value="poll">App event (poll)</option>
+                      <option value="imap">Email (IMAP)</option>
+                    </select>
+                  </div>
               {trigger === "cron" ? (
                 <div className="grid gap-1.5">
                   <label htmlFor="workflow-cron" className="label">
@@ -569,6 +796,10 @@ export function WorkflowEditor({
                 </button>
               ) : null}
               {trigger === "form" ? (webhookUrl ? <p className="hint">Published at {webhookUrl.replace("/api/webhooks/", "/f/")}.</p> : <p className="hint">Save the workflow to publish the form.</p>) : null}
+                  <p className="hint">With the trigger selected, adding an action links it as a starting step.</p>
+                </>
+              ) : (
+                <>
               <div className="grid gap-1.5 border-t border-line pt-3">
                 <label htmlFor="workflow-folder" className="label">
                   Folder
@@ -615,53 +846,62 @@ export function WorkflowEditor({
                 <input id="worker-pool" className="field font-mono" value={workerLabel} onChange={(event) => setWorkerLabel(event.target.value)} placeholder="acme" />
                 <p className="hint">Blank runs on the worker with no WORKER_LABELS. A named pool runs only on a worker that lists it. A step can name another pool, and that worker has to have it too, because a run stays on one worker.</p>
               </div>
-              {versions.length > 0 ? (
-                <div className="grid gap-1">
-                  <span className="label">Versions</span>
-                  {versions.slice(0, 8).map((version) => {
-                    const currentKeys = new Set(steps.map((step) => step.stepKey));
-                    const previousKeys = new Set(version.steps.map((step) => step.stepKey));
-                    const added = [...currentKeys].filter((key) => !previousKeys.has(key));
-                    const removed = [...previousKeys].filter((key) => !currentKeys.has(key));
-                    return (
-                      <div key={version.id} className="grid gap-1">
-                        <div className="flex items-center gap-1">
-                          <button type="button" className="btn btn-ghost btn-sm min-w-0 flex-1 justify-between" onClick={() => setCompareId(compareId === version.id ? null : version.id)}>
-                            <span className="truncate">{version.name}</span>
-                            <span className="text-muted">{version.createdAt}</span>
-                          </button>
-                          <button type="button" className="btn btn-sm" onClick={() => restoreWorkflowVersion(version.id)}>
-                            Restore
-                          </button>
-                        </div>
-                        {compareId === version.id ? (
-                          <p className="hint">
-                            {added.length === 0 && removed.length === 0
-                              ? "Same step keys as this version."
-                              : `${removed.length ? `Only in this version: ${removed.join(", ")}. ` : ""}${added.length ? `Only in the editor: ${added.join(", ")}.` : ""}`}
-                          </p>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
-              <p className="hint">With the trigger selected, picking an action links it as a starting step.</p>
-              <RunList runs={runs} workflowId={workflow.id} />
+                  <RunList runs={runs} workflowId={workflow.id} />
+                </>
+              )}
             </Inspector>
           ) : null}
 
           {selection.kind === "step" && selectedStep ? (
             <Inspector
-              kicker="Step"
+              kicker={selectedStep.kind === "action" ? (selectedOperation?.integrationName ?? "Action") : builtinLabels[selectedStep.kind]}
               title={<span className="font-mono">{selectedStep.stepKey || "unnamed"}</span>}
-              lead={selectedStep.kind === "action" ? (selectedOperation ? <AppMark src={selectedOperation.iconSrc} name={selectedOperation.integrationName} className="h-7 w-7" /> : undefined) : <BuiltinMark kind={selectedStep.kind} className="h-7 w-7" />}
-              action={
-                <button type="button" className="btn btn-ghost btn-sm hover:!text-bad" onClick={() => removeStep(selection.index)}>
-                  Remove
-                </button>
+              lead={selectedStep.kind === "action" ? (selectedOperation ? <AppMark src={selectedOperation.iconSrc} name={selectedOperation.integrationName} className="h-8 w-8" /> : undefined) : <BuiltinMark kind={selectedStep.kind} className="h-8 w-8" />}
+              tabs={["Setup", "Configuration"]}
+              tab={stepTab}
+              onTab={(next) => setStepTab(next as "Setup" | "Configuration")}
+              onClose={() => setSelection({ kind: "none" })}
+              footer={
+                readOnly ? null : (
+                  <div className="grid gap-2">
+                    <div className="flex gap-2">
+                      <button type="button" className="btn btn-primary flex-1 justify-center" onClick={() => runTest(selectedStep)} disabled={testing}>
+                        {testing ? "Testing…" : "Test step"}
+                      </button>
+                      <button type="button" className="btn" title="Use the last result instead of calling the action" disabled={!testOutput} onClick={() => updateStep(selection.index, { pinned: testOutput })}>
+                        Pin result
+                      </button>
+                    </div>
+                    {testOutput ? <pre className="max-h-48 overflow-auto rounded-md border border-line bg-sunken p-2 font-mono text-[11px] whitespace-pre-wrap">{testOutput}</pre> : null}
+                  </div>
+                )
               }
             >
+              {stepTab === "Setup" ? (
+                <>
+                  {selectedStep.kind === "action" ? (
+              <div className="grid gap-1.5">
+                <label htmlFor="step-operation" className="label">
+                  Action
+                </label>
+                <ActionSelect
+                  operations={operations}
+                  value={selectedStep.operationId}
+                  integrationId={selectedOperation?.integrationId}
+                  onIntegration={(integrationId) => {
+                    if (selectedOperation && selectedOperation.integrationId !== integrationId) updateStep(selection.index, { operationId: "" });
+                  }}
+                  onChange={(operationId) => changeOperation(selection.index, operationId)}
+                />
+                {selectedOperation ? (
+                  <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                    <MethodBadge method={selectedOperation.method} />
+                    <span className="truncate font-mono">{selectedOperation.path}</span>
+                  </p>
+                ) : null}
+                {selectedOperation?.description || selectedOperation?.summary ? <p className="hint">{selectedOperation.description || selectedOperation.summary}</p> : null}
+              </div>
+                  ) : null}
               <div className="grid gap-1.5">
                 <label htmlFor="step-key" className="label">
                   Step key
@@ -688,57 +928,6 @@ export function WorkflowEditor({
                   ))}
                 </select>
               </div>
-              {selectedStep.kind === "action" ? (
-              <div className="grid gap-1.5">
-                <label htmlFor="step-operation" className="label">
-                  Action
-                </label>
-                <ActionSelect
-                  operations={operations}
-                  value={selectedStep.operationId}
-                  integrationId={selectedOperation?.integrationId}
-                  onIntegration={(integrationId) => {
-                    if (selectedOperation && selectedOperation.integrationId !== integrationId) updateStep(selection.index, { operationId: "" });
-                  }}
-                  onChange={(operationId) => changeOperation(selection.index, operationId)}
-                />
-                {selectedOperation ? (
-                  <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                    <MethodBadge method={selectedOperation.method} />
-                    <span className="truncate font-mono">{selectedOperation.path}</span>
-                  </p>
-                ) : null}
-                {selectedOperation?.description || selectedOperation?.summary ? <p className="hint">{selectedOperation.description || selectedOperation.summary}</p> : null}
-              </div>
-              ) : selectedStep.kind === "email" || selectedStep.kind === "notify" ? (
-              <RelayFields
-                kind={selectedStep.kind}
-                config={selectedStep.config}
-                credentials={credentials}
-                onChange={(config) => updateStep(selection.index, { config })}
-              />
-              ) : (
-              <div className="grid gap-1.5">
-                <label htmlFor="step-config" className="label">
-                  {builtinLabels[selectedStep.kind]} settings
-                </label>
-                <textarea id="step-config" className="field min-h-40 font-mono text-xs" value={selectedStep.config} onChange={(event) => updateStep(selection.index, { config: event.target.value })} />
-                <p className="hint">Loop outputs are each and done. Switch outputs are the case names, plus default. Code returns a value. JavaScript can say return input. Python assigns result.</p>
-              </div>
-              )}
-              {selectedStep.kind === "action" ? (
-              <div className="border-t border-line pt-4">
-                <StepInputs
-                  key={`${selection.index}-${selectedStep.operationId}`}
-                  operation={selectedOperation}
-                  template={selectedStep.inputTemplate}
-                  priorKeys={upstream(selectedStep.stepKey)}
-                  variableNames={variableNames}
-                  samples={sampleExpressions(pinnedSamples(steps, upstream(selectedStep.stepKey)))}
-                  onChange={(inputTemplate) => updateStep(selection.index, { inputTemplate })}
-                />
-              </div>
-              ) : null}
               <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
                 <div className="grid gap-1">
                   <label htmlFor="step-retries" className="label">
@@ -763,6 +952,50 @@ export function WorkflowEditor({
                   </label>
                 ) : null}
               </div>
+                  {selectedStep.kind === "action" ? (
+                    <button type="button" className="btn btn-sm w-full justify-center gap-1.5" onClick={() => setStepTab("Configuration")}>
+                      <Icon name="sliders" className="h-3.5 w-3.5" />
+                      Go to configuration
+                    </button>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  {selectedStep.kind === "email" || selectedStep.kind === "notify" ? (
+              <RelayFields
+                kind={selectedStep.kind}
+                config={selectedStep.config}
+                credentials={credentials}
+                onChange={(config) => updateStep(selection.index, { config })}
+              />
+                  ) : selectedStep.kind !== "action" ? (
+              <div className="grid gap-1.5">
+                <label htmlFor="step-config" className="label">
+                  {builtinLabels[selectedStep.kind]} settings
+                </label>
+                <textarea id="step-config" className="field min-h-40 font-mono text-xs" value={selectedStep.config} onChange={(event) => updateStep(selection.index, { config: event.target.value })} />
+                <p className="hint">Loop outputs are each and done. Switch outputs are the case names, plus default. Code returns a value. JavaScript can say return input. Python assigns result.</p>
+              </div>
+                  ) : null}
+                  {selectedStep.kind === "action" ? (
+              <div className="border-t border-line pt-4">
+                <StepInputs
+                  key={`${selection.index}-${selectedStep.operationId}`}
+                  operation={selectedOperation}
+                  template={selectedStep.inputTemplate}
+                  priorKeys={upstream(selectedStep.stepKey)}
+                  variableNames={variableNames}
+                  samples={sampleExpressions(pinnedSamples(steps, upstream(selectedStep.stepKey)))}
+                  onChange={(inputTemplate) => updateStep(selection.index, { inputTemplate })}
+                />
+              </div>
+                  ) : null}
+                  <details className="group rounded-md border border-line">
+                    <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[13px] font-medium">
+                      More options
+                      <Icon name="back" className="h-3.5 w-3.5 -rotate-90 text-muted group-open:rotate-90" />
+                    </summary>
+                    <div className="grid gap-3 border-t border-line p-3">
               {selectedStep.kind === "action" && selectedStep.paginate ? (
                 <div className="grid grid-cols-2 gap-2">
                   <select aria-label="Page style" className="field" value={selectedStep.pageStyle ?? "link"} onChange={(event) => updateStep(selection.index, { pageStyle: event.target.value as StepDraft["pageStyle"] })}>
@@ -782,35 +1015,11 @@ export function WorkflowEditor({
                   Pinned sample
                 </label>
                 <textarea id="step-pin" className="field min-h-16 font-mono text-xs" placeholder="Leave empty to call the real action" value={selectedStep.pinned ?? ""} onChange={(event) => updateStep(selection.index, { pinned: event.target.value })} />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={async () => {
-                      const pins: Record<string, unknown> = {};
-                      for (const step of steps) {
-                        if (!step.pinned?.trim() || step.stepKey === selectedStep.stepKey) continue;
-                        try {
-                          pins[step.stepKey] = JSON.parse(step.pinned);
-                        } catch {
-                          setTestOutput("Another step's pinned sample is not JSON.");
-                          return;
-                        }
-                      }
-                      const result = await testStep({ step: { ...selectedStep, pinned: "" }, triggerBody: sampleBody, pins });
-                      setTestOutput(result.error ?? JSON.stringify(result.output, null, 2));
-                    }}
-                  >
-                    Test this step
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => testOutput && updateStep(selection.index, { pinned: testOutput })}>
-                    Pin last result
-                  </button>
-                </div>
-                <textarea aria-label="Sample trigger" className="field min-h-16 font-mono text-xs" value={sampleBody} onChange={(event) => setSampleBody(event.target.value)} />
-                {testOutput ? <pre className="max-h-40 overflow-auto rounded-md border border-line p-2 font-mono text-[11px] whitespace-pre-wrap">{testOutput}</pre> : null}
-              </div>
-              <p className="hint">With this step selected, picking an action links it as the next step. From a loop, the first link is the each branch. An approval step pauses until someone opens its link. Name the link port approved or rejected when you want both outcomes.</p>
+                      </div>
+                    </div>
+                  </details>
+                </>
+              )}
             </Inspector>
           ) : null}
 
@@ -821,12 +1030,12 @@ export function WorkflowEditor({
               onChange={(patch) => updateEdge(selection.index, patch)}
               onRemove={() => {
                 setEdges((current) => current.filter((_, other) => other !== selection.index));
-                setSelection({ kind: "trigger" });
+                setSelection({ kind: "none" });
               }}
             />
           ) : null}
         </aside>
-      </div>
+      )}
     </form>
   );
 }
@@ -837,6 +1046,11 @@ function Inspector({
   icon,
   lead,
   action,
+  tabs,
+  tab,
+  onTab,
+  onClose,
+  footer,
   children,
 }: {
   kicker: string;
@@ -844,15 +1058,34 @@ function Inspector({
   icon?: IconName;
   lead?: React.ReactNode;
   action?: React.ReactNode;
+  tabs?: string[];
+  tab?: string;
+  onTab?: (tab: string) => void;
+  onClose?: () => void;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <div>
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+    <div className="flex min-h-0 flex-1 flex-col">
+      {tabs ? (
+        <div className="grid shrink-0 border-b border-line" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr)) auto` }}>
+          {tabs.map((item) => (
+            <button key={item} type="button" onClick={() => onTab?.(item)} className={`h-11 border-b-2 text-[13px] ${tab === item ? "border-ember font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}>
+              {item}
+            </button>
+          ))}
+          {onClose ? (
+            <button type="button" onClick={onClose} title="Close (Esc)" className="flex w-11 items-center justify-center text-muted hover:text-ink">
+              <Icon name="close" className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-4">
         <div className="flex min-w-0 items-center gap-2.5">
           {lead ??
             (icon ? (
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-ember/10 text-ember">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-ember/10 text-ember">
                 <Icon name={icon} className="h-4 w-4" />
               </span>
             ) : null)}
@@ -862,9 +1095,49 @@ function Inspector({
           </div>
         </div>
         {action}
+        {!tabs && onClose ? (
+          <button type="button" onClick={onClose} title="Close (Esc)" className="text-muted hover:text-ink">
+            <Icon name="close" className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
       </div>
-      <div className="grid gap-4 p-4">{children}</div>
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-auto p-4">{children}</div>
+      {footer ? <div className="shrink-0 border-t border-line bg-surface p-3">{footer}</div> : null}
     </div>
+  );
+}
+
+function ToolButton({ icon, label, disabled, onClick }: { icon: IconName; label: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="btn btn-ghost btn-sm !h-9 !w-9 !p-0" title={label} aria-label={label} disabled={disabled} onClick={onClick}>
+      <Icon name={icon} className="h-4 w-4" />
+    </button>
+  );
+}
+
+function RunStepDetail({ stepKey, step, onBack }: { stepKey: string; step?: DebugStep; onBack: () => void }) {
+  return (
+    <Inspector kicker="In this run" title={<span className="font-mono">{stepKey}</span>} icon="bug" onClose={onBack}>
+      {!step ? (
+        <p className="text-[13px] text-muted">This step didn&apos;t run.</p>
+      ) : (
+        <>
+          <p className="flex items-center gap-2 text-[13px]">
+            <StatusBadge status={step.status} />
+            {step.durationMs != null ? <span className="font-mono text-xs text-muted">{step.durationMs}ms</span> : null}
+          </p>
+          {step.error ? <p className="notice notice-bad">{step.error}</p> : null}
+          <div className="grid gap-1.5">
+            <span className="label">Request</span>
+            <pre className="max-h-48 overflow-auto rounded-md border border-line bg-sunken p-2 font-mono text-[11px] whitespace-pre-wrap">{JSON.stringify(step.request, null, 2) ?? "—"}</pre>
+          </div>
+          <div className="grid gap-1.5">
+            <span className="label">Output</span>
+            <pre className="max-h-80 overflow-auto rounded-md border border-line bg-sunken p-2 font-mono text-[11px] whitespace-pre-wrap">{step.output || "—"}</pre>
+          </div>
+        </>
+      )}
+    </Inspector>
   );
 }
 
@@ -988,134 +1261,6 @@ function EdgeInspector({
   );
 }
 
-function AppsPanel({ operations, onPick, onBuiltin, anchor }: { operations: OperationChoice[]; onPick: (operation: OperationChoice) => void; onBuiltin?: (kind: Exclude<StepKind, "action">) => void; anchor?: string }) {
-  const [query, setQuery] = useState("");
-  const [openApp, setOpenApp] = useState<string | null>(null);
-  const needle = query.trim().toLowerCase();
-  const groups = new Map<string, OperationChoice[]>();
-  for (const operation of operations) {
-    if (operation.hidden) continue;
-    const list = groups.get(operation.integrationId) ?? [];
-    list.push(operation);
-    groups.set(operation.integrationId, list);
-  }
-  const apps = [...groups.entries()].filter(([, actions]) => {
-    if (!needle) return true;
-    if (actions[0]?.integrationName.toLowerCase().includes(needle)) return true;
-    return actions.some((action) => matchesAction(action, needle));
-  });
-
-  return (
-    <aside className="flex max-h-56 w-full shrink-0 flex-col border-b border-line bg-surface lg:max-h-none lg:w-64 lg:border-r lg:border-b-0">
-      <div className="grid gap-2 border-b border-line p-3">
-        <div className="flex items-center justify-between">
-          <p className="eyebrow">Actions</p>
-          <Link href="/integrations/new" className="text-[11px] text-muted hover:text-ember">
-            + Upload spec
-          </Link>
-        </div>
-        <div className="relative">
-          <Icon name="search" className="pointer-events-none absolute top-2 left-2.5 h-4 w-4 text-muted" />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search apps and actions" aria-label="Search apps and actions" className="field pl-8" />
-        </div>
-        {onBuiltin ? (
-          <div className="grid grid-cols-2 gap-1">
-            {stepKinds.filter((kind): kind is Exclude<StepKind, "action"> => kind !== "action" && (!needle || builtinLabels[kind].toLowerCase().includes(needle))).map((kind) => (
-              <button key={kind} type="button" className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-1 text-left hover:bg-sunken" onClick={() => onBuiltin(kind)}>
-                <BuiltinMark kind={kind} />
-                <span className="truncate text-[11px]">{builtinLabels[kind]}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <p className="text-[11px] text-muted">
-          {anchor ? (
-            <>
-              Adds after <span className="font-mono text-ink">{anchor}</span>
-            </>
-          ) : (
-            "Adds an unlinked step"
-          )}
-        </p>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto p-1.5">
-        {apps.length === 0 ? <p className="px-2 py-3 text-xs text-muted">{operations.length === 0 ? "Upload a spec to get actions." : "No actions match."}</p> : null}
-        {apps.map(([appId, actions]) => {
-          const name = actions[0]?.integrationName ?? "App";
-          const visible = needle ? actions.filter((action) => name.toLowerCase().includes(needle) || matchesAction(action, needle)) : actions;
-          const expanded = openApp === appId || needle.length > 0;
-          return (
-            <div key={appId} className="mb-0.5">
-              <button
-                type="button"
-                aria-expanded={expanded}
-                onClick={() => setOpenApp(openApp === appId ? null : appId)}
-                className={`flex h-9 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[13px] hover:bg-sunken ${expanded ? "bg-sunken" : ""}`}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <AppMark src={actions[0]?.iconSrc} name={name} className="h-5 w-5" />
-                  <span className="truncate font-medium">{name}</span>
-                </span>
-                <span className="font-mono text-[11px] text-muted">{actions.length}</span>
-              </button>
-              {expanded ? (
-                <div className="ml-4 grid gap-px border-l border-line py-1 pl-1.5">
-                  {visible.some((action) => action.featured) ? <p className="eyebrow px-1.5 pt-1">Featured</p> : null}
-                  {sortFeatured(visible).map((action, position, list) => (
-                    <Fragment key={action.id}>
-                      {position > 0 && list[position - 1]?.featured && !action.featured ? <p className="eyebrow px-1.5 pt-2">All actions</p> : null}
-                      <button
-                        type="button"
-                        onClick={() => onPick(action)}
-                        title={[action.description, `${action.method} ${action.path}`].filter(Boolean).join("\n")}
-                        className="group flex min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-ember/10"
-                      >
-                        <MethodBadge method={action.method} />
-                        <span className="truncate group-hover:text-ember">{actionName(action)}</span>
-                      </button>
-                    </Fragment>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-    </aside>
-  );
-}
-
-function Legend() {
-  return (
-    <div className="pointer-events-none absolute top-3 right-3 flex items-center gap-3 rounded-md border border-line bg-surface/90 px-2.5 py-1 font-mono text-[10.5px] text-muted backdrop-blur">
-      <span className="flex items-center gap-1.5">
-        <span className="h-0.5 w-3 rounded bg-ok" />
-        success
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span className="h-0.5 w-3 rounded bg-bad" />
-        failure
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span className="h-0.5 w-3 rounded bg-muted" />
-        always
-      </span>
-    </div>
-  );
-}
-
-function matchesAction(action: OperationChoice, needle: string) {
-  return [action.method, action.path, action.operationId, action.summary, action.label, action.description].join(" ").toLowerCase().includes(needle);
-}
-
-function actionName(action: OperationChoice) {
-  return action.label || action.summary || action.path;
-}
-
-function sortFeatured(actions: OperationChoice[]) {
-  return [...actions.filter((action) => action.featured), ...actions.filter((action) => !action.featured)];
-}
-
 function RunList({ runs, workflowId }: { runs: RunLink[]; workflowId?: string }) {
   if (!workflowId) return null;
   return (
@@ -1236,12 +1381,3 @@ function portFor(step?: StepDraft) {
   return "";
 }
 
-function triggerLabel(trigger: TriggerType) {
-  if (trigger === "webhook") return "Webhook";
-  if (trigger === "cron") return "Schedule";
-  if (trigger === "form") return "Form";
-  if (trigger === "error") return "On error";
-  if (trigger === "poll") return "App event";
-  if (trigger === "imap") return "Email";
-  return "Manual";
-}

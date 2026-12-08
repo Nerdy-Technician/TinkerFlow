@@ -10,6 +10,7 @@ import { getDb } from "../db/client";
 import { integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
 import { insertRunsForWorkflow } from "../runs/queue";
 import { validateEdges } from "../workflows/graph";
+import { readSampleBody } from "../workflows/sample-body";
 import { readPortableFile, resolveSteps } from "../workflows/portable";
 import { triggerTypes, type FormOptions, type WorkflowDraft } from "../workflows/types";
 
@@ -422,9 +423,9 @@ function parseBody(body: string | null) {
   }
 }
 
-export async function enqueueManualRun(workflowId: string) {
+export async function enqueueManualRun(workflowId: string, formData?: FormData) {
   const actor = await requireRole("operator");
-  const queued = await insertRunsForWorkflow(workflowId, { body: {} }, "", actor.id);
+  const queued = await insertRunsForWorkflow(workflowId, { body: readSampleBody(formData?.get("sampleBody")) }, "", actor.id);
   const run = queued[0];
   if (!run) redirect(`/workflows/${workflowId}?error=${encodeURIComponent("This workflow runs for each tenant, and there are no tenants in scope.")}`);
   await recordAudit(actor.email, "run.started", workflowId, { runId: run.id });

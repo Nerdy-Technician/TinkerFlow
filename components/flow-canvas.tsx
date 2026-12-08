@@ -1,101 +1,119 @@
 "use client";
 
 import "@xyflow/react/style.css";
-import { Background, BackgroundVariant, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { Background, BackgroundVariant, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import { useMemo, useState } from "react";
 import type { EdgeDraft } from "@/lib/workflows/types";
 import { AppMark } from "./app-mark";
-import { Icon, MethodBadge, type IconName } from "./ui";
+import { Icon, type IconName } from "./ui";
 
 export type CanvasStep = {
   key: string;
-  kicker: string;
-  title: string;
-  detail: string;
+  label: string;
   iconSrc?: string | null;
+  appName?: string;
   mark?: IconName;
   markTone?: string;
   x: number;
   y: number;
 };
 
-export type CanvasSelection = { kind: "trigger" } | { kind: "step"; index: number } | { kind: "edge"; index: number };
+export type FitOptions = { padding?: number; maxZoom?: number; duration?: number };
 
-type CardData = {
-  kicker: string;
-  title: string;
-  detail: string;
+export type CanvasSelection = { kind: "none" } | { kind: "trigger" } | { kind: "step"; index: number } | { kind: "edge"; index: number };
+
+// What the left panel puts on the drag, read back when it lands on the canvas.
+export const dragType = "application/x-tinkerflow-step";
+export type DragPayload = { kind: "action"; operationId: string } | { kind: "builtin"; builtin: string };
+
+type TileData = {
+  label: string;
   iconSrc?: string | null;
+  appName?: string;
   mark?: IconName;
   markTone?: string;
   triggerIcon?: IconName;
-  start: boolean;
-  selected: boolean;
   isTrigger: boolean;
+  selected: boolean;
+  status?: string;
+  onDuplicate?: () => void;
+  onRemove?: () => void;
+  // React Flow doesn't report clicks on nodes that can't be dragged, so read-only tiles select themselves.
+  onPick?: () => void;
 };
 
-type CardNode = Node<CardData, "card">;
+type TileNode = Node<TileData, "tile">;
 
 const outcomeColor: Record<EdgeDraft["on"], string> = { success: "var(--ok)", failure: "var(--bad)", always: "var(--muted)" };
+const statusColor: Record<string, string> = { succeeded: "var(--ok)", failed: "var(--bad)", waiting: "var(--warn)", running: "var(--ember)" };
 
 export function FlowCanvas({
   trigger,
   steps,
   edges,
   selection,
+  statuses,
+  readOnly = false,
   onSelect,
   onMove,
   onConnect,
+  onDuplicate,
+  onRemove,
+  onDrop,
+  onReady,
 }: {
-  trigger: { title: string; detail: string; icon: IconName };
+  trigger: { label: string; icon: IconName };
   steps: CanvasStep[];
   edges: EdgeDraft[];
   selection: CanvasSelection;
+  statuses?: Map<string, string>;
+  readOnly?: boolean;
   onSelect: (selection: CanvasSelection) => void;
   onMove: (index: number, x: number, y: number) => void;
   onConnect: (from: string, to: string) => void;
+  onDuplicate: (index: number) => void;
+  onRemove: (index: number) => void;
+  onDrop: (payload: DragPayload, position: { x: number; y: number }) => void;
+  onReady?: (controls: { fitView: (options?: FitOptions) => void }) => void;
 }) {
+  const [instance, setInstance] = useState<ReactFlowInstance<TileNode> | null>(null);
   const nodeId = (key: string) => (key === "trigger" ? "trigger" : `step:${key}`);
-  const startKeys = new Set(edges.filter((edge) => edge.from === "trigger").map((edge) => edge.to));
 
-  const derived = useMemo<CardNode[]>(
+  const derived = useMemo<TileNode[]>(
     () => [
       {
         id: "trigger",
-        type: "card",
+        type: "tile",
         position: { x: 0, y: 0 },
         draggable: false,
-        data: {
-          kicker: "Trigger",
-          title: trigger.title,
-          detail: trigger.detail,
-          triggerIcon: trigger.icon,
-          start: false,
-          selected: selection.kind === "trigger",
-          isTrigger: true,
-        },
+        data: { label: trigger.label, triggerIcon: trigger.icon, isTrigger: true, selected: selection.kind === "trigger", status: statuses ? "succeeded" : undefined, onPick: readOnly ? () => onSelect({ kind: "trigger" }) : undefined },
       },
-      ...steps.map((step, index) => ({
-        id: nodeId(step.key),
-        type: "card" as const,
-        position: { x: step.x, y: step.y },
-        data: {
-          kicker: step.kicker,
-          title: step.title,
-          detail: step.detail,
-          iconSrc: step.iconSrc,
-          mark: step.mark,
-          markTone: step.markTone,
-          start: startKeys.has(step.key),
-          selected: selection.kind === "step" && selection.index === index,
-          isTrigger: false,
-        },
-      })),
+      ...steps.map((step, index) => {
+        const selected = selection.kind === "step" && selection.index === index;
+        return {
+          id: nodeId(step.key),
+          type: "tile" as const,
+          position: { x: step.x, y: step.y },
+          data: {
+            label: step.label,
+            iconSrc: step.iconSrc,
+            appName: step.appName,
+            mark: step.mark,
+            markTone: step.markTone,
+            isTrigger: false,
+            selected,
+            status: statuses ? (statuses.get(step.key) ?? "skipped") : undefined,
+            onDuplicate: selected && !readOnly ? () => onDuplicate(index) : undefined,
+            onRemove: selected && !readOnly ? () => onRemove(index) : undefined,
+            onPick: readOnly ? () => onSelect({ kind: "step", index }) : undefined,
+          },
+        };
+      }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [steps, edges, selection, trigger.title, trigger.detail, trigger.icon],
+    [steps, selection, statuses, trigger.label, trigger.icon, readOnly],
   );
-  const [nodes, setNodes] = useState<CardNode[]>(derived);
+  const [nodes, setNodes] = useState<TileNode[]>(derived);
   const [synced, setSynced] = useState(derived);
   if (synced !== derived) {
     setSynced(derived);
@@ -103,31 +121,38 @@ export function FlowCanvas({
   }
 
   const flowEdges: Edge[] = edges.map((edge, index) => {
-    const color = outcomeColor[edge.on];
     const selected = selection.kind === "edge" && selection.index === index;
-    const label = [edge.from === "trigger" ? null : edge.on, edge.condition?.left?.trim() ? "if" : null].filter(Boolean).join(" · ");
+    const color = selected ? "var(--ember)" : outcomeColor[edge.on];
+    const label = [edge.from === "trigger" || edge.on === "success" ? null : edge.on === "failure" ? "on fail" : "either", edge.port || null, edge.condition?.left?.trim() ? "if" : null].filter(Boolean).join(" · ");
     return {
-      id: `${edge.from}>${edge.to}>${edge.on}`,
+      id: `${edge.from}>${edge.to}>${edge.on}>${edge.port ?? ""}`,
       source: nodeId(edge.from),
       target: nodeId(edge.to),
       type: "default",
       label: label || undefined,
       animated: selected,
-      style: { stroke: selected ? "var(--ember)" : color, strokeWidth: selected ? 2 : 1.5 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: selected ? "var(--ember)" : color, width: 16, height: 16 },
-      labelStyle: { fill: color, fontSize: 10.5, fontFamily: "var(--font-mono)" },
-      labelBgPadding: [5, 3] as [number, number],
-      labelBgStyle: { fill: "var(--surface)", stroke: "var(--line)" },
+      style: { stroke: color, strokeWidth: selected ? 2 : 1.25, opacity: statuses ? 0.6 : 1 },
+      markerEnd: { type: MarkerType.ArrowClosed, color, width: 12, height: 12 },
+      labelStyle: { fill: color, fontSize: 10, fontFamily: "var(--font-mono)" },
+      labelBgPadding: [4, 2] as [number, number],
+      labelBgStyle: { fill: "var(--bg)" },
     };
   });
 
   return (
-    <ReactFlow<CardNode>
+    <ReactFlow<TileNode>
       nodes={nodes}
       edges={flowEdges}
       nodeTypes={nodeTypes}
+      onInit={(flow) => {
+        setInstance(flow);
+        onReady?.({ fitView: (options) => void flow.fitView(options) });
+      }}
       onNodesChange={(changes) => setNodes((current) => changes.applyTo(current))}
+      nodesDraggable={!readOnly}
+      nodesConnectable={!readOnly}
       onNodeDragStop={(_event, node) => {
+        if (readOnly) return;
         const index = steps.findIndex((step) => nodeId(step.key) === node.id);
         if (index >= 0) onMove(index, node.position.x, node.position.y);
       }}
@@ -139,48 +164,81 @@ export function FlowCanvas({
         const index = flowEdges.findIndex((item) => item.id === edge.id);
         if (index >= 0) onSelect({ kind: "edge", index });
       }}
+      onPaneClick={(event) => {
+        // With dragging off, a click on a tile also reaches the pane; that one isn't a click on empty space.
+        if ((event.target as Element | null)?.closest(".react-flow__node")) return;
+        onSelect({ kind: "none" });
+      }}
       onConnect={(connection) => {
         if (!connection.source || !connection.target || connection.target === "trigger") return;
         const from = connection.source === "trigger" ? "trigger" : connection.source.replace(/^step:/, "");
         onConnect(from, connection.target.replace(/^step:/, ""));
       }}
+      onDragOver={(event) => {
+        if (readOnly || !event.dataTransfer.types.includes(dragType)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDrop={(event) => {
+        const raw = event.dataTransfer.getData(dragType);
+        if (readOnly || !raw || !instance) return;
+        event.preventDefault();
+        const position = instance.screenToFlowPosition({ x: event.clientX - 22, y: event.clientY - 22 });
+        onDrop(JSON.parse(raw) as DragPayload, position);
+      }}
       deleteKeyCode={null}
       fitView
-      fitViewOptions={{ maxZoom: 1, padding: 0.3 }}
+      fitViewOptions={{ maxZoom: 1.2, padding: 0.35 }}
+      minZoom={0.3}
+      proOptions={{ hideAttribution: true }}
     >
-      <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
-      <Controls showInteractive={false} />
+      <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
     </ReactFlow>
   );
 }
 
-const handleClass = "!h-3 !w-3 !rounded-full !border-2 !border-surface !bg-ember";
+const handleClass = "!h-2 !w-2 !min-h-0 !min-w-0 !rounded-full !border !border-surface !bg-line-strong hover:!bg-ember";
 
-function CardNodeView({ data }: NodeProps<CardNode>) {
-  const edge = data.selected ? "border-ember ring-4 ring-ember/15" : "border-line-strong hover:border-muted";
+function TileNodeView({ data }: NodeProps<TileNode>) {
+  const ring = data.status && data.status !== "skipped" ? statusColor[data.status] : undefined;
+  const border = data.selected ? "border-ember ring-4 ring-ember/20" : ring ? "" : "border-line-strong group-hover:border-muted";
+  const dim = data.status === "skipped" ? "opacity-40" : "";
   return (
-    <div className={`relative flex w-[232px] items-center gap-2.5 rounded-lg border bg-surface py-2 pr-3 pl-3.5 text-left shadow-[0_1px_2px_rgb(0_0_0/0.08),0_8px_24px_rgb(0_0_0/0.04)] ${edge}`}>
-      <span className="absolute top-2 bottom-2 left-0 w-1 rounded-r" style={{ background: data.markTone ?? (data.isTrigger ? "var(--ember)" : "color-mix(in srgb, var(--ink) 70%, transparent)") }} />
-      {data.isTrigger ? null : <Handle type="target" position={Position.Left} className={handleClass} />}
-      <span
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-sunken"
-        style={data.markTone ? { background: `color-mix(in srgb, ${data.markTone} 18%, transparent)`, color: data.markTone } : undefined}
+    <div className={`group relative flex w-11 flex-col items-center ${dim}`} onClick={data.onPick}>
+      {data.onDuplicate || data.onRemove ? (
+        <div className="nodrag absolute top-0 -left-7 grid gap-0.5">
+          {data.onDuplicate ? (
+            <button type="button" title="Duplicate" onClick={(event) => { event.stopPropagation(); data.onDuplicate?.(); }} className="flex h-5 w-5 items-center justify-center rounded bg-surface text-muted shadow-sm hover:text-ink">
+              <Icon name="copy" className="h-3 w-3" />
+            </button>
+          ) : null}
+          {data.onRemove ? (
+            <button type="button" title="Delete" onClick={(event) => { event.stopPropagation(); data.onRemove?.(); }} className="flex h-5 w-5 items-center justify-center rounded bg-surface text-muted shadow-sm hover:text-bad">
+              <Icon name="trash" className="h-3 w-3" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {data.isTrigger ? null : <Handle type="target" position={Position.Left} className={handleClass} style={{ top: 22 }} />}
+      <div
+        className={`flex h-11 w-11 items-center justify-center border-2 bg-surface shadow-sm transition-colors ${data.isTrigger ? "rounded-full" : "rounded-lg"} ${border}`}
+        style={{
+          ...(ring && !data.selected ? { borderColor: ring } : {}),
+          ...(data.markTone && !data.isTrigger ? { background: `color-mix(in srgb, ${data.markTone} 22%, var(--surface))`, color: data.markTone } : {}),
+        }}
       >
-        {data.isTrigger ? <Icon name={data.triggerIcon ?? "bolt"} className="h-4 w-4 text-ember" /> : data.mark ? <Icon name={data.mark} className="h-4 w-4" /> : <AppMark src={data.iconSrc} name={data.detail} className="h-6 w-6 !border-0 !p-0" />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className="truncate text-[13px] font-medium">{data.title}</span>
-          {data.start ? <span className="eyebrow !text-ok">Start</span> : null}
-        </span>
-        <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted">
-          {data.isTrigger || data.mark ? data.kicker : <MethodBadge method={data.kicker} />}
-          <span className="truncate">{data.detail}</span>
-        </span>
-      </span>
-      <Handle type="source" position={Position.Right} className={handleClass} />
+        {data.isTrigger ? (
+          <Icon name={data.triggerIcon ?? "bolt"} className="h-4.5 w-4.5 text-ember" />
+        ) : data.mark ? (
+          <Icon name={data.mark} className="h-5 w-5" />
+        ) : (
+          <AppMark src={data.iconSrc} name={data.appName ?? data.label} className="h-7 w-7 !border-0 !p-0" />
+        )}
+      </div>
+      <span className={`pointer-events-none absolute top-[50px] w-36 text-center text-[11px] leading-tight break-words ${data.selected ? "font-medium text-ink" : "text-muted"}`}>{data.label}</span>
+      <Handle type="source" position={Position.Right} className={handleClass} style={{ top: 22 }} />
     </div>
   );
 }
 
-const nodeTypes = { card: CardNodeView };
+const nodeTypes = { tile: TileNodeView };
