@@ -21,8 +21,8 @@ describe("normalizeDomains", () => {
 describe("decideExternalSignIn", () => {
   const settings = { ...defaultSettings, allowedEmailDomains: ["example.com"] };
 
-  it("makes the very first user an admin", () => {
-    expect(decideExternalSignIn({ email: "a@other.org", existing: null, userCount: 0, settings })).toEqual({ allow: true, create: { role: "admin" } });
+  it("refuses everyone until first-run setup has created an admin", () => {
+    expect(decideExternalSignIn({ email: "a@example.com", existing: null, userCount: 0, settings })).toEqual({ allow: false, reason: "setup_first" });
   });
 
   it("refuses disabled accounts", () => {

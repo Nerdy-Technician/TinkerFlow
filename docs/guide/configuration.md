@@ -27,6 +27,7 @@ Sign-in connections can also be set in **Settings → Authentication**. Values i
 | `PYTHON_SANDBOX_UID`, `PYTHON_SANDBOX_GID` | Turn on Python code steps, run as this unprivileged user. See [Security](./security#code-steps). |
 | `VAULT_ADDR`, `VAULT_TOKEN`, `INFISICAL_URL`, `INFISICAL_TOKEN`, `BW_SERVE_URL` | External secret stores. See [Security](./security#secrets-from-vault-infisical-or-bitwarden). |
 | `TRUST_PROXY_HOPS` | Reverse proxies in front of TinkerFlow, for rate limiting by client IP. Default `1`. |
+| `SETUP_TOKEN` | Required to create the first admin account in the first-run wizard. Unused once an admin exists. |
 | `TINKERFLOW_BREAK_GLASS` | `1` lets local admins sign in with a password when SSO is required and broken. |
 | `CREDENTIALS_KEY_PREVIOUS` | Only while rotating the key (see below). |
 

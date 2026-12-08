@@ -64,7 +64,7 @@ printf 'AUTH_SECRET=%s\nCREDENTIALS_KEY=%s\nAUTH_URL=http://localhost:3000\n' \
 docker compose up -d
 ```
 
-Open http://localhost:3000 and sign in with any email and password: the first account becomes the admin. Then open **Integrations → App store** to add your first app.
+Open http://localhost:3000 and the first-run wizard walks you through creating the admin account, naming the instance, two-factor sign-in and adding your first app. On a server others can reach, set `SETUP_TOKEN` in `.env` first so only you can create the admin account.
 
 > [!IMPORTANT]
 > Back up `CREDENTIALS_KEY`. It encrypts every saved credential, and without it they can't be read.

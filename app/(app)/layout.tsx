@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -11,6 +12,7 @@ import { getSettings } from "@/lib/settings/store";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
   const { instanceName, setupComplete, requireTwoFactor } = await getSettings();
+  const inSetup = (await headers()).get("x-pathname")?.startsWith("/setup") ?? false;
   const mustEnrol = requireTwoFactor && user.authSource === "local" && user.hasPassword && !(await hasTwoFactor(user.id));
 
   return (
@@ -40,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {setupComplete ? null : (
+        {setupComplete || inSetup ? null : (
           <div className="flex items-center justify-between gap-3 border-b border-ember/30 bg-ember/10 px-4 py-2 text-[13px]">
             <span>Finish first-run setup to name this instance and add the first app.</span>
             <Link href="/setup" className="btn btn-sm">

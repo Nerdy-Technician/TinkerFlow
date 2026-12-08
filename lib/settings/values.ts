@@ -160,7 +160,8 @@ export function decideExternalSignIn(input: {
   settings: InstanceSettings;
 }): ExternalSignInDecision {
   if (input.existing) return input.existing.disabled ? { allow: false, reason: "disabled" } : { allow: true, create: null };
-  if (input.userCount === 0) return { allow: true, create: { role: "admin" } };
+  // The first admin is created in the first-run wizard, so SSO can't claim an empty instance.
+  if (input.userCount === 0) return { allow: false, reason: "setup_first" };
   if (!input.settings.externalAutoCreate) return { allow: false, reason: "not_invited" };
   if (!emailAllowed(input.email, input.settings.allowedEmailDomains)) return { allow: false, reason: "domain" };
   return { allow: true, create: { role: input.settings.externalDefaultRole } };

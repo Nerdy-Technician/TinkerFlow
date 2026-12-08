@@ -8,7 +8,7 @@ import { openSecret } from "@/lib/credentials/store";
 import { getDb } from "@/lib/db/client";
 import { users } from "@/lib/db/schema";
 
-export async function TwoFactor({ userId, email, required }: { userId: string; email: string; required?: boolean }) {
+export async function TwoFactor({ userId, email, required, returnTo = "/settings/account" }: { userId: string; email: string; required?: boolean; returnTo?: string }) {
   const [row] = await getDb()
     .select({ secret: users.totpSecretCiphertext, enabledAt: users.totpEnabledAt, recoveryCodes: users.recoveryCodes })
     .from(users)
@@ -39,7 +39,7 @@ export async function TwoFactor({ userId, email, required }: { userId: string; e
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={qr} alt="QR code for your authenticator app" width={180} height={180} className="rounded bg-white p-1" />
           <p className="font-mono text-xs break-all text-muted">Or enter this key: {pending}</p>
-          <TwoFactorConfirm />
+          <TwoFactorConfirm doneHref={returnTo} />
         </div>
       ) : (
         <form action={startTwoFactor}>

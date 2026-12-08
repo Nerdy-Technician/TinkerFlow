@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { confirmTwoFactor } from "@/lib/actions/two-factor";
 
-export function TwoFactorConfirm() {
+export function TwoFactorConfirm({ doneHref = "/settings/account" }: { doneHref?: string }) {
   const [state, formAction, pending] = useActionState(confirmTwoFactor, null);
   if (state?.codes) {
     return (
@@ -14,7 +14,7 @@ export function TwoFactorConfirm() {
             <li key={code}>{code}</li>
           ))}
         </ul>
-        <a href="/settings/account" className="btn btn-sm w-fit">
+        <a href={doneHref} className="btn btn-sm w-fit">
           I saved them
         </a>
       </div>
