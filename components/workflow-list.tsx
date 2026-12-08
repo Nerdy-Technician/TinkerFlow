@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { folderTree, normalizeFolder, type FolderNode } from "@/lib/workflows/folders";
+import { filterWorkflows, type ListFilter } from "@/lib/workflows/list-filter";
 import { AppMark } from "./app-mark";
 import { Icon, StatusBadge, type IconName } from "./ui";
 
@@ -38,25 +40,47 @@ export function WorkflowList({
   workflows,
   canEdit = false,
   deleteAction,
+  moveAction,
+  initialStatus = "all",
 }: {
   workflows: WorkflowRow[];
   canEdit?: boolean;
   deleteAction?: (formData: FormData) => void | Promise<void>;
+  moveAction?: (formData: FormData) => void | Promise<void>;
+  initialStatus?: ListFilter["status"];
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<(typeof filters)[number]>("all");
+  const [folder, setFolder] = useState<string | null>(null);
+  const [apps, setApps] = useState<string[]>([]);
+  const [tag, setTag] = useState("");
+  const [status, setStatus] = useState<ListFilter["status"]>(initialStatus);
   const [selected, setSelected] = useState<string[]>([]);
-  const needle = query.trim().toLowerCase();
-  const shown = workflows.filter(
-    (workflow) =>
-      (filter === "all" || (filter === "template" ? workflow.template : workflow.trigger === filter)) &&
-      (!needle || `${workflow.name} ${workflow.folder ?? ""} ${(workflow.tags ?? []).join(" ")} ${workflow.apps.map((app) => app.name).join(" ")}`.toLowerCase().includes(needle)),
+  const [moveTo, setMoveTo] = useState("");
+  const tree = folderTree(workflows.map((workflow) => workflow.folder ?? ""));
+  const unfiled = workflows.filter((workflow) => !normalizeFolder(workflow.folder ?? "")).length;
+  const allApps = [...new Map(workflows.flatMap((workflow) => workflow.apps).map((app) => [app.id, app])).values()].sort((left, right) => left.name.localeCompare(right.name));
+  const allTags = [...new Set(workflows.flatMap((workflow) => workflow.tags ?? []))].sort();
+  const shown = filterWorkflows(
+    workflows.map((workflow) => ({ ...workflow, lastStatus: workflow.lastRun?.status ?? null })),
+    { folder, apps, trigger: filter, tag, status, query },
   );
+  const filtering = folder !== null || apps.length > 0 || filter !== "all" || tag !== "" || status !== "all" || query.trim() !== "";
 
   return (
-    <section className="panel overflow-hidden">
+    <div className="grid items-start gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]">
+      <nav className="panel grid gap-0.5 p-2" aria-label="Folders">
+        <FolderButton label="All workflows" count={workflows.length} active={folder === null} onClick={() => setFolder(null)} icon="flow" />
+        {tree.map((node) => (
+          <FolderBranch key={node.path} node={node} depth={0} selected={folder} onSelect={setFolder} />
+        ))}
+        {unfiled > 0 && tree.length > 0 ? <FolderButton label="No folder" count={unfiled} active={folder === ""} onClick={() => setFolder("")} icon="apps" muted /> : null}
+        {tree.length === 0 ? <p className="hint px-2 py-1.5">Select workflows and use Move to put them in folders. Nest them with a slash, like Customers / Acme.</p> : null}
+      </nav>
+
+    <section className="panel min-w-0">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-        <div className="relative w-full max-w-64">
+        <div className="relative w-full max-w-56">
           <Icon name="search" className="pointer-events-none absolute top-2 left-2.5 h-4 w-4 text-muted" />
           <input
             value={query}
@@ -66,33 +90,104 @@ export function WorkflowList({
             className="field pl-8"
           />
         </div>
-        <select aria-label="Filter workflows" className="field w-auto" value={filter} onChange={(event) => setFilter(event.target.value as (typeof filters)[number])}>
+        <details className="relative">
+          <summary className={`field flex w-auto cursor-pointer list-none items-center gap-1.5 ${apps.length > 0 ? "!border-ember" : ""}`}>
+            Apps{apps.length > 0 ? ` · ${apps.length}` : ""}
+          </summary>
+          <div className="absolute z-30 mt-1 grid max-h-72 w-60 gap-0.5 overflow-auto rounded-lg border border-line bg-surface p-1 shadow-lg">
+            {allApps.length === 0 ? <p className="hint p-2">No workflow uses an app yet.</p> : null}
+            {allApps.map((app) => (
+              <label key={app.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] hover:bg-sunken">
+                <input type="checkbox" className="accent-[var(--ember)]" checked={apps.includes(app.id)} onChange={(event) => setApps((current) => (event.target.checked ? [...current, app.id] : current.filter((id) => id !== app.id)))} />
+                <AppMark src={app.iconSrc} name={app.name} className="h-5 w-5" />
+                <span className="truncate">{app.name}</span>
+              </label>
+            ))}
+          </div>
+        </details>
+        <select aria-label="Trigger" className="field w-auto" value={filter} onChange={(event) => setFilter(event.target.value as (typeof filters)[number])}>
           {filters.map((item) => (
             <option key={item} value={item}>
-              {filterLabels[item]}
+              {item === "all" ? "Any trigger" : filterLabels[item]}
             </option>
           ))}
         </select>
+        {allTags.length > 0 ? (
+          <select aria-label="Tag" className="field w-auto" value={tag} onChange={(event) => setTag(event.target.value)}>
+            <option value="">Any tag</option>
+            {allTags.map((item) => (
+              <option key={item} value={item}>
+                #{item}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <select aria-label="Last run" className="field w-auto" value={status} onChange={(event) => setStatus(event.target.value as ListFilter["status"])}>
+          <option value="all">Any last run</option>
+          <option value="failed">Failing</option>
+          <option value="succeeded">Succeeded</option>
+          <option value="never">Never run</option>
+        </select>
+        {filtering ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              setQuery("");
+              setFilter("all");
+              setFolder(null);
+              setApps([]);
+              setTag("");
+              setStatus("all");
+            }}
+          >
+            Clear
+          </button>
+        ) : null}
         <span className="ml-auto font-mono text-xs text-muted">
           {shown.length} / {workflows.length}
         </span>
-        {canEdit && deleteAction && selected.length > 0 ? (
-          <form action={deleteAction}>
-            {selected.map((id) => (
-              <input key={id} type="hidden" name="id" value={id} />
-            ))}
-            <button
-              type="submit"
-              className="btn btn-danger btn-sm"
-              onClick={(event) => {
-                if (!window.confirm(`Delete ${selected.length} workflow${selected.length === 1 ? "" : "s"} and their run history?`)) event.preventDefault();
-              }}
-            >
-              Delete {selected.length}
-            </button>
-          </form>
-        ) : null}
       </div>
+      {canEdit && selected.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-ember/5 px-3 py-2">
+          <span className="text-[13px] font-medium">{selected.length} selected</span>
+          {moveAction ? (
+            <form action={moveAction} className="flex items-center gap-1.5">
+              {selected.map((id) => (
+                <input key={id} type="hidden" name="id" value={id} />
+              ))}
+              <input name="folder" list="workflow-folders" value={moveTo} onChange={(event) => setMoveTo(event.target.value)} placeholder="Folder, e.g. Customers / Acme" aria-label="Move to folder" className="field !h-8 w-60" />
+              <datalist id="workflow-folders">
+                {[...new Set(workflows.map((workflow) => normalizeFolder(workflow.folder ?? "")).filter(Boolean))].map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
+              <button type="submit" className="btn btn-sm">
+                {moveTo.trim() ? "Move" : "Remove from folder"}
+              </button>
+            </form>
+          ) : null}
+          {deleteAction ? (
+            <form action={deleteAction} className="ml-auto">
+              {selected.map((id) => (
+                <input key={id} type="hidden" name="id" value={id} />
+              ))}
+              <button
+                type="submit"
+                className="btn btn-danger btn-sm"
+                onClick={(event) => {
+                  if (!window.confirm(`Delete ${selected.length} workflow${selected.length === 1 ? "" : "s"} and their run history?`)) event.preventDefault();
+                }}
+              >
+                Delete {selected.length}
+              </button>
+            </form>
+          ) : null}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected([])}>
+            Cancel
+          </button>
+        </div>
+      ) : null}
 
       <div className={`hidden gap-4 border-b border-line bg-sunken/60 px-4 py-1.5 md:grid ${columns}`}>
         <span />
@@ -188,5 +283,33 @@ export function WorkflowList({
         ))}
       </ul>
     </section>
+    </div>
+  );
+}
+
+function FolderButton({ label, count, active, onClick, icon, depth = 0, muted = false }: { label: string; count: number; active: boolean; onClick: () => void; icon: IconName; depth?: number; muted?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "true" : undefined}
+      style={{ paddingLeft: `${0.5 + depth * 0.85}rem` }}
+      className={`flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[13px] ${active ? "bg-ember/10 font-medium text-ember" : muted ? "text-muted hover:bg-sunken" : "hover:bg-sunken"}`}
+    >
+      <Icon name={icon} className="h-3.5 w-3.5 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="font-mono text-[10.5px] text-muted">{count}</span>
+    </button>
+  );
+}
+
+function FolderBranch({ node, depth, selected, onSelect }: { node: FolderNode; depth: number; selected: string | null; onSelect: (path: string) => void }) {
+  return (
+    <>
+      <FolderButton label={node.name} count={node.count} active={selected === node.path} onClick={() => onSelect(node.path)} icon="folder" depth={depth} />
+      {node.children.map((child) => (
+        <FolderBranch key={child.path} node={child} depth={depth + 1} selected={selected} onSelect={onSelect} />
+      ))}
+    </>
   );
 }

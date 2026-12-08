@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { WorkflowList } from "@/components/workflow-list";
 import { EmptyState, Icon, Notices, PageBody, PageHeader, timeAgo } from "@/components/ui";
-import { deleteWorkflows, importWorkflows } from "@/lib/actions/workflows";
+import { deleteWorkflows, importWorkflows, moveWorkflows } from "@/lib/actions/workflows";
 import { hasRole } from "@/lib/auth/roles";
 import { currentUser } from "@/lib/auth/session";
 import { eq } from "drizzle-orm";
@@ -12,11 +12,11 @@ import { workflowVisible } from "@/lib/runs/pools";
 import { getSettings } from "@/lib/settings/store";
 import { listWorkflowSummaries } from "@/lib/workflows/queries";
 
-export default async function WorkflowsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
+export default async function WorkflowsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string; status?: string }> }) {
   const user = await currentUser();
   const settings = await getSettings();
   if (!settings.setupComplete) redirect("/setup");
-  const { error, notice } = await searchParams;
+  const { error, notice, status } = await searchParams;
   const canEdit = hasRole(user.role, "editor");
   const memberships = hasRole(user.role, "admin") ? [] : (await getDb().select().from(tenantMembers).where(eq(tenantMembers.userId, user.id))).map((row) => row.tenantId);
   const summaries = (await listWorkflowSummaries()).filter((workflow) => workflowVisible(workflow, memberships, hasRole(user.role, "admin")));
@@ -52,9 +52,9 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
         <Notices error={error} notice={notice} />
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4 [&>div]:bg-surface">
           <Stat label="Workflows" value={summaries.length} />
-          <Stat label="Failing" value={failing} tone={failing > 0 ? "text-bad" : undefined} />
+          <Stat label="Failing" value={failing} tone={failing > 0 ? "text-bad" : undefined} href={failing > 0 ? "/workflows?status=failed" : undefined} />
           <Stat label="Scheduled" value={scheduled} />
-          <Stat label="Runs" value={totalRuns} />
+          <Stat label="Runs" value={totalRuns} href="/runs" />
         </dl>
         {summaries.length === 0 ? (
           <EmptyState title="No workflows yet" action={newButton}>
@@ -62,8 +62,11 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
           </EmptyState>
         ) : (
           <WorkflowList
+            key={status ?? "all"}
             canEdit={canEdit}
             deleteAction={deleteWorkflows}
+            moveAction={moveWorkflows}
+            initialStatus={status === "failed" || status === "succeeded" || status === "never" ? status : "all"}
             workflows={summaries.map((workflow) => ({
               id: workflow.id,
               name: workflow.name,
@@ -91,11 +94,20 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: number; tone?: string }) {
-  return (
-    <div className="px-4 py-3">
+function Stat({ label, value, tone, href }: { label: string; value: number; tone?: string; href?: string }) {
+  const body = (
+    <>
       <dt className="eyebrow">{label}</dt>
       <dd className={`mt-1 font-mono text-xl font-medium ${tone ?? ""}`}>{value}</dd>
+    </>
+  );
+  return href ? (
+    <div>
+      <Link href={href} className="block px-4 py-3 hover:bg-sunken/60">
+        {body}
+      </Link>
     </div>
+  ) : (
+    <div className="px-4 py-3">{body}</div>
   );
 }

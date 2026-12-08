@@ -10,6 +10,7 @@ import { getDb } from "../db/client";
 import { integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
 import { insertRunsForWorkflow } from "../runs/queue";
 import { validateEdges } from "../workflows/graph";
+import { normalizeFolder } from "../workflows/folders";
 import { readSampleBody } from "../workflows/sample-body";
 import { readPortableFile, resolveSteps } from "../workflows/portable";
 import { triggerTypes, type FormOptions, type WorkflowDraft } from "../workflows/types";
@@ -284,6 +285,16 @@ export async function deleteWorkflows(formData: FormData) {
   const gone = await getDb().delete(workflows).where(inArray(workflows.id, ids)).returning({ name: workflows.name });
   await recordAudit(actor.email, "workflow.deleted", gone.map((row) => row.name).join(", "), { count: gone.length });
   redirect("/workflows");
+}
+
+export async function moveWorkflows(formData: FormData) {
+  const actor = await requireRole("editor");
+  const ids = [...new Set(formData.getAll("id").map((value) => String(value)).filter(Boolean))];
+  const folder = normalizeFolder(String(formData.get("folder") ?? "")).slice(0, 200);
+  if (ids.length === 0) redirect("/workflows?error=Select a workflow to move");
+  const moved = await getDb().update(workflows).set({ folder }).where(inArray(workflows.id, ids)).returning({ name: workflows.name });
+  await recordAudit(actor.email, "workflow.moved", moved.map((row) => row.name).join(", "), { folder, count: moved.length });
+  redirect(`/workflows?notice=${encodeURIComponent(`Moved ${moved.length} to ${folder || "no folder"}.`)}`);
 }
 
 export async function importWorkflows(formData: FormData) {
