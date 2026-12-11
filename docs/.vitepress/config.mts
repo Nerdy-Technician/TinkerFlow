@@ -28,6 +28,7 @@ export default defineConfig({
           { text: "Introduction", link: "/guide/introduction" },
           { text: "Install", link: "/guide/getting-started" },
           { text: "Configuration", link: "/guide/configuration" },
+          { text: "Monitoring", link: "/guide/monitoring" },
         ],
       },
       {
