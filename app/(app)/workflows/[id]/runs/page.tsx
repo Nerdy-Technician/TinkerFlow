@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { PageBody, PageHeader, StatusBadge, formatDuration, timeAgo } from "@/components/ui";
+import { StepTally } from "@/components/step-tally";
+import { Icon, PageBody, PageHeader, StatusBadge, formatDuration, TimeAgo } from "@/components/ui";
 import { getScope } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { workflows } from "@/lib/db/schema";
+import { runSource } from "@/lib/runs/sources";
 import { listRuns, runStatuses } from "@/lib/workflows/queries";
 
-const columns = "grid-cols-[6.5rem_9rem_5rem_minmax(0,1fr)]";
+const columns = "grid-cols-[6.5rem_7rem_9rem_5rem_5.5rem_minmax(0,1fr)]";
 
 export default async function RunsPage({
   params,
@@ -57,8 +59,12 @@ export default async function RunsPage({
           </div>
           <div className={`grid gap-4 border-b border-line bg-sunken/60 px-4 py-1.5 ${columns}`}>
             <span className="eyebrow">Status</span>
+            <span className="eyebrow">Trigger</span>
             <span className="eyebrow">Started</span>
             <span className="eyebrow">Duration</span>
+            <span className="eyebrow" title="Steps succeeded + skipped = total">
+              Steps
+            </span>
             <span className="eyebrow">Error</span>
           </div>
           {rows.length === 0 ? <p className="px-4 py-6 text-[13px] text-muted">No runs match.</p> : null}
@@ -69,11 +75,16 @@ export default async function RunsPage({
                 <li key={run.id} className="border-b border-line last:border-b-0">
                   <Link href={`/workflows/${id}/runs/${run.id}`} className={`grid items-center gap-4 px-4 py-2 text-[13px] hover:bg-sunken/50 ${columns}`}>
                     <StatusBadge status={run.status} />
-                    <span className="text-xs" title={run.createdAt.toLocaleString()}>
-                      {timeAgo(run.createdAt)}
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs" title={run.startedBy ? `Started by ${run.startedBy}` : undefined}>
+                      <Icon name={runSource(run.source, workflow.triggerType).icon} className="h-3.5 w-3.5 shrink-0 text-muted" />
+                      <span className="truncate">{runSource(run.source, workflow.triggerType).label}</span>
+                    </span>
+                    <span className="text-xs">
+                      <TimeAgo date={run.createdAt} />
                       <span className="block font-mono text-[11px] text-muted">{run.createdAt.toLocaleTimeString()}</span>
                     </span>
                     <span className="font-mono text-xs text-muted">{duration !== null ? formatDuration(duration) : "—"}</span>
+                    <StepTally succeeded={run.stepsSucceeded} failed={run.stepsFailed} total={run.stepsTotal} status={run.status} />
                     <span className="truncate text-xs text-bad">{run.error ?? ""}</span>
                   </Link>
                 </li>
