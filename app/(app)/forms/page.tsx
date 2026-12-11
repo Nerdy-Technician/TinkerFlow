@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { FormCatalog } from "@/components/form-catalog";
+import { FormsAppsExplainer } from "@/components/forms-apps-explainer";
 import { EmptyState, Icon, Notices, PageBody, PageHeader } from "@/components/ui";
 import { createForm } from "@/lib/actions/forms";
 import { hasRole } from "@/lib/auth/roles";
@@ -48,6 +49,7 @@ export default async function FormsPage({ searchParams }: { searchParams: Promis
       <PageHeader title="Forms" description="A form starts its workflow. The public link is what you send to a customer." actions={createButton} />
       <PageBody className="grid content-start gap-4">
         <Notices error={error} notice={notice} />
+        <FormsAppsExplainer current="forms" />
         {forms.length === 0 ? (
           <EmptyState title="No forms yet" action={createButton}>
             New form makes a workflow with a form trigger. Add fields, including dropdowns filled from an app action, then share the link.

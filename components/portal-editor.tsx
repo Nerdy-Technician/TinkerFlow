@@ -1,6 +1,7 @@
 "use client";
 
 import { formLinkNote } from "@/lib/forms/access";
+import { CopyButton } from "./copy-button";
 import type { FormAccess } from "@/lib/workflows/types";
 
 export function DeletePortalButton({ id, name, action }: { id: string; name: string; action: (formData: FormData) => void | Promise<void> }) {
@@ -108,9 +109,12 @@ export function PortalEditor({
           <span className="label">Link</span>
           <p className="hint break-all">{publishedUrl}</p>
           {linkNote ? <p className="notice notice-warn">{linkNote}</p> : null}
-          <a href={publishedUrl} target="_blank" rel="noreferrer" className="btn w-fit">
-            Open
-          </a>
+          <span className="flex gap-2">
+            <CopyButton text={publishedUrl} className="btn" />
+            <a href={publishedUrl} target="_blank" rel="noreferrer" className="btn w-fit">
+              Open
+            </a>
+          </span>
         </section>
       </div>
     </form>
