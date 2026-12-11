@@ -27,13 +27,13 @@ export async function POST(request: Request, context: { params: Promise<{ token:
   }
 
   if (workflow.webhookResponse !== "step" || workflow.tenantMode === "each") {
-    const queued = await insertRunsForWorkflow(workflow.id, { body });
+    const queued = await insertRunsForWorkflow(workflow.id, { body }, "webhook");
     return Response.json({ runId: queued[0]?.id ?? null, runs: queued.map((run) => run.id) }, { status: 202 });
   }
 
   const [run] = await db
     .insert(runs)
-    .values({ workflowId: workflow.id, status: "running", startedAt: new Date(), triggerPayload: { body } })
+    .values({ workflowId: workflow.id, status: "running", source: "webhook", startedAt: new Date(), triggerPayload: { body } })
     .returning();
   if (!run) return Response.json({ error: "Could not start the run" }, { status: 500 });
   await processClaimedRun(run.id);

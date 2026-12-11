@@ -24,6 +24,7 @@ import { overlayTenantVariables } from "../variables/tenant";
 import { sendGelf } from "./gelf";
 import { sendFailureChannel } from "./notify";
 import { insertRunsForWorkflow } from "./queue";
+import { errorTargets } from "./error-targets";
 
 export async function claimNextRunId(labels = parseWorkerLabels(process.env.WORKER_LABELS)): Promise<string | null> {
   const sql = getSql();
@@ -378,11 +379,15 @@ async function afterFailure(runId: string, error: string | null) {
   if (!run || run.source === "error") return;
   const [workflow] = await db.select().from(workflows).where(eq(workflows.id, run.workflowId));
   const listeners = await db.select().from(workflows).where(eq(workflows.triggerType, "error"));
-  for (const listener of listeners) {
-    if (listener.id === run.workflowId) continue;
-    await insertRunsForWorkflow(listener.id, { body: { workflowId: run.workflowId, workflowName: workflow?.name ?? "", runId, error } }, "error");
+  const targets = errorTargets(run.workflowId, workflow?.errorWorkflowId ?? null, listeners.map((listener) => listener.id));
+  for (const target of targets) {
+    await insertRunsForWorkflow(target, { body: { workflowId: run.workflowId, workflowName: workflow?.name ?? "", runId, error, tenantId: run.tenantId } }, "error");
   }
   const settings = await getSettings();
+  const message = `${workflow?.name ?? "A workflow"} failed.\nRun ${runId}\n${error ?? "No error message."}`;
+  if (settings.failureChannel && settings.failureChannelUrl) {
+    await sendFailureChannel(settings.failureChannel, settings.failureChannelUrl, message).catch((failure: unknown) => console.error("failure channel failed", failure));
+  }
   if (!settings.failureNotifyEmail || !settings.failureNotifyCredentialId) return;
   const [credential] = await db.select().from(credentials).where(eq(credentials.id, settings.failureNotifyCredentialId));
   if (!credential || credential.authType !== "smtp") return;
@@ -397,11 +402,8 @@ async function afterFailure(runId: string, error: string | null) {
     from: config.from ?? config.username ?? "",
     to: settings.failureNotifyEmail,
     subject: `TinkerFlow run failed: ${workflow?.name ?? run.workflowId}`,
-    text: `${workflow?.name ?? "A workflow"} failed.\nRun ${runId}\n${error ?? "No error message."}`,
+    text: message,
   });
-  if (settings.failureChannel && settings.failureChannelUrl) {
-    await sendFailureChannel(settings.failureChannel, settings.failureChannelUrl, `${workflow?.name ?? "A workflow"} failed.\nRun ${runId}\n${error ?? "No error message."}`);
-  }
 }
 
 export async function enqueueDueCrons(now = new Date()): Promise<number> {
@@ -410,7 +412,7 @@ export async function enqueueDueCrons(now = new Date()): Promise<number> {
   let queued = 0;
   for (const workflow of scheduled) {
     if (!workflow.cron || !isCronDue(workflow.cron, now, workflow.lastFiredAt)) continue;
-    await insertRunsForWorkflow(workflow.id, { body: { firedAt: now.toISOString() } });
+    await insertRunsForWorkflow(workflow.id, { body: { firedAt: now.toISOString() } }, "schedule");
     await db.update(workflows).set({ lastFiredAt: now }).where(eq(workflows.id, workflow.id));
     queued += 1;
   }
@@ -440,7 +442,7 @@ export async function enqueueDuePolls(now = new Date()): Promise<number> {
       }
       await db.update(workflows).set({ pollCursor: cursor }).where(eq(workflows.id, workflow.id));
     }
-    await insertRunsForWorkflow(workflow.id, { body });
+    await insertRunsForWorkflow(workflow.id, { body }, "poll");
     await db.update(workflows).set({ lastFiredAt: now }).where(eq(workflows.id, workflow.id));
     queued += 1;
   }
@@ -473,7 +475,7 @@ export async function enqueueDueMail(now = new Date()): Promise<number> {
       return [];
     });
     for (const message of messages) {
-      await insertRunsForWorkflow(workflow.id, { body: message });
+      await insertRunsForWorkflow(workflow.id, { body: message }, "email");
       queued += 1;
     }
   }

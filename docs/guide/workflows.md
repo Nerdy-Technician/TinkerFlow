@@ -2,7 +2,9 @@
 
 ## The editor
 
-The editor fills the screen. On the left are **Popular actions** (built-in steps), **Triggers**, and **Your apps**. Drag any of them onto the canvas, or click to add after the selected step. Drag from a step's dot to another step to link them.
+The editor fills the screen. On the left are **Triggers**, then **What happens next?**: the steps grouped as AI, Apps (your installed apps' actions), Data, Flow, Core and Human review. Drag any of them onto the canvas, or click to add after the selected step. Drag from a step's dot to another step to link them. Each step on the canvas shows its key and, under it, the action it runs.
+
+The top bar has two chips. **Runs on** picks the worker pool, listing the pools workers have checked in with and how many are online. The checklist chip counts the **Before going live** checks: the workflow has steps, every app step has a credential, the last run succeeded, an error workflow is set, failure notifications are on, and the time saved per run is filled in. Click a check to jump to where it is fixed.
 
 Select a step to open its panel:
 
@@ -31,9 +33,23 @@ A link fires when its source step succeeds, fails, or either, and can carry a co
 
 ## Triggers
 
-Manual, schedule (cron, in UTC), webhook, form, polling an app action for changes, email (IMAP), and "when a workflow fails". A webhook can be verified with a header token or an HMAC-SHA256 signature of the body, and can wait for a Respond step to set the reply.
+Manual, schedule (cron, in UTC), webhook, form, polling an app action for changes, email (IMAP), and "when a workflow fails". A webhook can be verified with a header token or an HMAC-SHA256 signature of the body, and can wait for a Respond step to set the reply; both sit under **Advanced** in the trigger's Setup tab.
+
+The trigger's **Settings** tab holds the folder, tags, error workflow and minutes saved per run. Concurrency, template, tenant and worker pool are under **Advanced**.
+
+## Error workflows
+
+::: v-pre
+Pick an **error workflow** in a workflow's Settings to run it whenever that workflow fails. It gets `{{trigger.body}}` with `workflowId`, `workflowName`, `runId`, `tenantId` and `error`. A workflow whose trigger is "when a workflow fails" runs for every failure, alongside any chosen one; each runs once per failure. A failure inside an error workflow does not start another.
+:::
+
+## Runs
+
+The Runs page filters by status, workflow and date range. Each run shows what started it (manual, schedule, webhook, form, API, retry…), and its steps as succeeded + skipped = total. A failed run gets a hint about the likely cause, with a link to the app or credential to fix.
 
 ## App credentials
+
+The **Credentials** page lists every credential, the app it belongs to, its tenant, and the workflows that use it. On the Integrations page each app's dot shows whether its credential works, judged by the last call a workflow made to it.
 
 None, API key, HTTP basic, bearer, OAuth client credentials, or OAuth sign-in (authorization code with PKCE). For OAuth sign-in, register `AUTH_URL/api/oauth/callback` with the provider, save the credential, then press **Connect**. The worker refreshes tokens near expiry.
 
@@ -41,6 +57,8 @@ None, API key, HTTP basic, bearer, OAuth client credentials, or OAuth sign-in (a
 
 ::: v-pre
 A **Store** step gets, sets, or deletes a key. The key is kept per tenant when the run is for a tenant, and globally otherwise. A later step reads `{{steps.save.json.value}}`. Use it for tickets already handled, dedupe, and cursors.
+
+The **Data store** page lists every key, its value and when it changed. Editors can edit a value, add a key, delete selected keys, or clear every key under a prefix.
 :::
 
 ## Tenants
@@ -49,8 +67,8 @@ A workflow can run for no tenant, one tenant, or once for each tenant, using tha
 
 ## Forms and portals
 
-A form starts its workflow when submitted. A field can be a dropdown: list choices one per line (`value|Label`), or point the field at a GET action, with label and value paths that default to `name` and `id`. A portal groups forms behind one branded link for a customer.
+A form starts its workflow when submitted. A field can be a dropdown: list choices one per line (`value|Label`), or point the field at a GET action, with label and value paths that default to `name` and `id`. An **app** (portal) groups forms behind one branded link for a customer, and lists the requests they sent with each one's status: received, in progress, done or could not finish. Requests are matched to the person signed in, or to the browser they were sent from.
 
 ## Organising workflows
 
-Put workflows in folders (nest them with a slash, like `Customers / Acme`), tag them, and filter the list by the apps they use, trigger and last result. Every save keeps a version you can restore. Export writes JSON you can keep in git and import again.
+Put workflows in folders (nest them with a slash, like `Customers / Acme`), tag them, and filter the list by the apps they use, trigger and last result. The tiles above the list filter it too: failing, scheduled, and empty (no steps yet). Each row shows 14 days of runs as a small chart. Every save keeps a version you can restore. Export writes JSON you can keep in git and import again.

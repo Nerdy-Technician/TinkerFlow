@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { isEditorPath, SideNav } from "./side-nav";
 import { ThemeToggle } from "./theme-toggle";
 
-export function AppSidebar({ instanceName, account }: { instanceName: string; account: React.ReactNode }) {
+export function AppSidebar({ instanceName, account, status }: { instanceName: string; account: React.ReactNode; status?: { full: React.ReactNode; compact: React.ReactNode } }) {
   const compact = isEditorPath(usePathname());
   if (compact) {
     return (
@@ -15,7 +15,10 @@ export function AppSidebar({ instanceName, account }: { instanceName: string; ac
           <img src="/brand/icon.svg" alt="TinkerFlow" className="h-7 w-7" />
         </Link>
         <SideNav compact />
-        <div className="mt-auto">{account}</div>
+        <div className="mt-auto grid justify-items-center gap-2">
+          {status?.compact}
+          {account}
+        </div>
       </aside>
     );
   }
@@ -30,6 +33,7 @@ export function AppSidebar({ instanceName, account }: { instanceName: string; ac
         <SideNav />
       </div>
       <div className="mt-auto grid gap-3 border-t border-nav-line p-3">
+        {status?.full}
         <ThemeToggle />
         {account}
       </div>

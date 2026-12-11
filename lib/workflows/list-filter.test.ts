@@ -27,6 +27,11 @@ describe("filterWorkflows", () => {
     expect(filterWorkflows(rows, { ...none, status: "never" }).map((row) => row.name)).toEqual(["Onboard"]);
   });
 
+  it("finds workflows with no steps", () => {
+    const withSteps = rows.map((row, index) => ({ ...row, stepCount: index }));
+    expect(filterWorkflows(withSteps, { ...none, empty: true }).map((row) => row.name)).toEqual(["Wazuh sync"]);
+  });
+
   it("searches names, folders, tags and app names", () => {
     expect(filterWorkflows(rows, { ...none, query: "wazuh" }).map((row) => row.name)).toEqual(["Wazuh sync"]);
     expect(filterWorkflows(rows, { ...none, query: "acme" }).map((row) => row.name)).toEqual(["Onboard"]);

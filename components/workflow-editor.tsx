@@ -7,6 +7,7 @@ import { loadDebugRuns, type DebugRun, type DebugStep } from "@/lib/actions/debu
 import { testStep } from "@/lib/actions/test-step";
 import { emptyHistory, record, redo, shouldRecord, stepStatuses, undo } from "@/lib/workflows/editor-state";
 import { checkSampleBody } from "@/lib/workflows/sample-body";
+import { productionChecklist } from "@/lib/workflows/checklist";
 import { conditionOperators, type ConditionOperator } from "@/lib/runner/condition";
 import { sampleExpressions } from "@/lib/workflows/fields";
 import { renameInEdges } from "@/lib/workflows/graph";
@@ -60,6 +61,9 @@ export function WorkflowEditor({
   versions = [],
   tenants = [],
   people = [],
+  workflowChoices = [],
+  pools = [],
+  notifications = { email: false, channel: false },
   readOnly = false,
 }: {
   workflow: WorkflowDraft;
@@ -68,6 +72,9 @@ export function WorkflowEditor({
   versions?: { id: string; name: string; createdAt: string; steps: { stepKey: string; kind: string }[] }[];
   tenants?: { id: string; name: string }[];
   people?: { label: string; value: string }[];
+  workflowChoices?: { id: string; name: string; triggerType: string }[];
+  pools?: { name: string; online: number }[];
+  notifications?: { email: boolean; channel: boolean };
   webhookUrl?: string;
   runs?: RunLink[];
   runAction?: (formData: FormData) => void | Promise<void>;
@@ -105,6 +112,10 @@ export function WorkflowEditor({
   const [workerLabel, setWorkerLabel] = useState(workflow.workerLabel ?? "");
   const [webhookVerify, setWebhookVerify] = useState(workflow.webhookVerify ?? "path");
   const [webhookHeader, setWebhookHeader] = useState(workflow.webhookHeader ?? "");
+  const [errorWorkflowId, setErrorWorkflowId] = useState(workflow.errorWorkflowId ?? "");
+  const [minutesSaved, setMinutesSaved] = useState(String(workflow.minutesSaved ?? 0));
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [webhookAdvanced, setWebhookAdvanced] = useState((workflow.webhookResponse ?? "immediate") !== "immediate" || (workflow.webhookVerify ?? "path") !== "path");
   const [compareId, setCompareId] = useState<string | null>(null);
   const [sampleBody, setSampleBody] = useState("{\n}");
   const [testOutput, setTestOutput] = useState("");
@@ -348,6 +359,25 @@ export function WorkflowEditor({
 
   const selectedStep = selection.kind === "step" ? steps[selection.index] : undefined;
   const selectedOperation = operations.find((operation) => operation.id === selectedStep?.operationId);
+  const checklist = productionChecklist({
+    stepCount: steps.length,
+    errorWorkflowId,
+    errorListeners: workflowChoices.filter((choice) => choice.triggerType === "error").length,
+    minutesSaved: Number(minutesSaved) || 0,
+    notifications,
+    lastRunStatus: runs[0]?.status ?? null,
+    missingCredentials: steps
+      .filter((step) => {
+        if (step.kind !== "action" || step.credentialId) return false;
+        const operation = operations.find((item) => item.id === step.operationId);
+        return Boolean(operation) && !operation!.hasSecret && operation!.authType !== "none";
+      })
+      .map((step) => step.stepKey),
+    trigger,
+  });
+  const checklistDone = checklist.filter((item) => item.done).length;
+  const poolChoices = pools.some((pool) => pool.name === workerLabel) ? pools : [...pools, { name: workerLabel, online: 0 }];
+  const currentPool = poolChoices.find((pool) => pool.name === workerLabel);
   const selectedEdge = selection.kind === "edge" ? edges[selection.index] : undefined;
   const upstream = (key: string) => {
     const seen = new Set<string>();
@@ -389,6 +419,8 @@ export function WorkflowEditor({
           workerLabel,
           webhookVerify,
           webhookHeader,
+          errorWorkflowId,
+          minutesSaved: Number(minutesSaved) || 0,
           steps,
           edges,
         });
@@ -440,6 +472,7 @@ export function WorkflowEditor({
               return {
                 key: step.stepKey,
                 label: step.stepKey || "unnamed",
+                detail: step.kind === "action" ? (operation ? operation.label || operation.summary || `${operation.method} ${operation.path}` : undefined) : builtinLabels[step.kind],
                 iconSrc: operation?.iconSrc,
                 appName: operation?.integrationName,
                 mark: step.kind === "action" ? undefined : builtinMarks[step.kind].icon,
@@ -512,16 +545,101 @@ export function WorkflowEditor({
             </div>
           </div>
           <div className="pointer-events-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelection({ kind: "trigger" })}
-              title="Worker pool: where this workflow runs. Change it in the trigger's Settings."
-              className="flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs shadow-sm"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-              <span className="text-muted">Runs on</span>
-              <span className="font-mono">{workerLabel || "Default"}</span>
-            </button>
+            {workflow.id ? (
+              <details className="relative">
+                <summary
+                  title={`${checklistDone} of ${checklist.length} production checks pass`}
+                  className={`flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-full border bg-surface px-3 text-xs shadow-sm ${checklistDone === checklist.length ? "border-ok/40" : "border-line"}`}
+                >
+                  <Icon name="stamp" className={`h-3.5 w-3.5 ${checklistDone === checklist.length ? "text-ok" : "text-muted"}`} />
+                  <span className="font-mono">
+                    {checklistDone}/{checklist.length}
+                  </span>
+                  <span className="sr-only">production checklist</span>
+                </summary>
+                <div className="absolute right-0 z-30 mt-1 grid w-80 gap-1 rounded-lg border border-line bg-surface p-2 shadow-lg">
+                  <p className="px-1.5 pt-1 text-[13px] font-semibold">Before going live</p>
+                  <p className="hint px-1.5 pb-1">Things to check before this runs unattended.</p>
+                  {checklist.map((item) => {
+                    const body = (
+                      <>
+                        <span className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${item.done ? "border-ok bg-ok/15 text-ok" : "border-line-strong text-transparent"}`}>✓</span>
+                        <span className="min-w-0">
+                          <span className="block text-[13px]">{item.label}</span>
+                          <span className="block text-[11px] text-muted">{item.detail}</span>
+                        </span>
+                      </>
+                    );
+                    return item.href ? (
+                      <Link key={item.id} href={item.href} target="_blank" className="flex items-start gap-2 rounded px-1.5 py-1 hover:bg-sunken">
+                        {body}
+                      </Link>
+                    ) : (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="flex items-start gap-2 rounded px-1.5 py-1 text-left hover:bg-sunken"
+                        onClick={(event) => {
+                          event.currentTarget.closest("details")?.removeAttribute("open");
+                          if (item.target === "settings") {
+                            setSelection({ kind: "trigger" });
+                            setTriggerTab("Settings");
+                          }
+                        }}
+                      >
+                        {body}
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            ) : null}
+            <details className="relative">
+              <summary
+                title="Worker pool: where this workflow runs"
+                className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs shadow-sm"
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${currentPool && currentPool.online > 0 ? "bg-ok" : "bg-warn"}`} />
+                <span className="text-muted">Runs on</span>
+                <span className="font-mono">{workerLabel || "Default"}</span>
+              </summary>
+              <div className="absolute right-0 z-30 mt-1 grid w-64 gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-lg">
+                <p className="hint px-2 py-1">Where this workflow runs. A pool is a worker&apos;s WORKER_LABELS.</p>
+                {poolChoices.map((pool) => (
+                  <button
+                    key={pool.name || "default"}
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={pool.name === workerLabel}
+                    onClick={(event) => {
+                      setWorkerLabel(pool.name);
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                    }}
+                    className={`flex items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] hover:bg-sunken ${pool.name === workerLabel ? "bg-ember/10 text-ember" : ""}`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${pool.online > 0 ? "bg-ok" : "bg-warn"}`} />
+                    <span className="min-w-0 flex-1 truncate font-mono">{pool.name || "Default"}</span>
+                    <span className="text-[11px] text-muted">{pool.online > 0 ? `${pool.online} online` : "no worker"}</span>
+                  </button>
+                ))}
+                <label className="mt-1 grid gap-1 border-t border-line px-2 pt-2 pb-1">
+                  <span className="label">Other pool</span>
+                  <input
+                    className="field !h-8 font-mono"
+                    placeholder="acme"
+                    disabled={readOnly}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter") return;
+                      event.preventDefault();
+                      setWorkerLabel(event.currentTarget.value.trim());
+                      event.currentTarget.value = "";
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                    }}
+                  />
+                  <span className="hint">Press Enter. A worker with that label has to be running.</span>
+                </label>
+              </div>
+            </details>
             <details className="relative">
               <summary className="btn btn-sm list-none !px-2 shadow-sm" title="More">
                 <Icon name="more" className="h-4 w-4" />
@@ -768,6 +886,10 @@ export function WorkflowEditor({
                 <div className="grid gap-1.5">
                   <span className="label">Webhook URL</span>
                   <CopyUrl url={webhookUrl} />
+                  <p className="hint">POST JSON here. The body is available as {"{{trigger.body}}"}.</p>
+                  <AdvancedToggle open={webhookAdvanced} onToggle={() => setWebhookAdvanced(!webhookAdvanced)} summary={`${webhookResponse === "step" ? "Waits for a Respond step" : "Answers 202"} · ${webhookVerify === "path" ? "URL token" : webhookVerify === "header" ? "Header token" : "HMAC"}`} />
+                  {webhookAdvanced ? (
+                  <>
                   <label htmlFor="webhook-response" className="label">
                     Response
                   </label>
@@ -775,7 +897,7 @@ export function WorkflowEditor({
                     <option value="immediate">Queue and answer 202</option>
                     <option value="step">Wait for a Respond step</option>
                   </select>
-                  <p className="hint">POST JSON here. The body is available as {"{{trigger.body}}"}. A Respond step sets the status and body the caller gets back.</p>
+                  <p className="hint">A Respond step sets the status and body the caller gets back.</p>
                   <label htmlFor="webhook-verify" className="label">
                     Verification
                   </label>
@@ -794,10 +916,12 @@ export function WorkflowEditor({
                         ? "Sign the raw body with HMAC-SHA256 using the URL token as the key. Send sha256=<hex> in X-Hub-Signature-256, the same way GitHub does."
                         : "Anyone with the URL can start a run. Use a header or HMAC when the sender can sign the request."}
                   </p>
+                  </>
+                  ) : null}
                 </div>
               ) : null}
               {trigger === "webhook" && !webhookUrl ? <p className="hint">Save the workflow to get a webhook URL.</p> : null}
-              {trigger === "error" ? <p className="hint">This workflow runs when any other workflow fails. The payload is {"{{trigger.body}}"} with workflowId, workflowName, runId, and error. A failure here does not start another error workflow.</p> : null}
+              {trigger === "error" ? <p className="hint">This workflow runs when any other workflow fails. To catch only some, use a different trigger and pick this workflow as their error workflow in Settings instead. The payload is {"{{trigger.body}}"} with workflowId, workflowName, runId, tenantId and error. A failure here does not start another error workflow.</p> : null}
               {trigger === "poll" ? (
                 <div className="grid gap-1.5">
                   <label htmlFor="poll-every" className="label">
@@ -839,7 +963,7 @@ export function WorkflowEditor({
                 </>
               ) : (
                 <>
-              <div className="grid gap-1.5 border-t border-line pt-3">
+              <div className="grid gap-1.5">
                 <label htmlFor="workflow-folder" className="label">
                   Folder
                 </label>
@@ -848,6 +972,49 @@ export function WorkflowEditor({
                   Tags
                 </label>
                 <input id="workflow-tags" className="field" value={tags} onChange={(event) => setTags(event.target.value)} placeholder="rmm, onboarding" />
+              </div>
+              {trigger === "error" ? null : (
+                <div className="grid gap-1.5">
+                  <label htmlFor="error-workflow" className="label">
+                    Error workflow
+                  </label>
+                  <select id="error-workflow" className="field" value={errorWorkflowId} onChange={(event) => setErrorWorkflowId(event.target.value)}>
+                    <option value="">None</option>
+                    {workflowChoices.map((choice) => (
+                      <option key={choice.id} value={choice.id}>
+                        {choice.name}
+                        {choice.triggerType === "error" ? " (runs for every failure)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="hint">
+                    Runs when this workflow fails, with workflowId, workflowName, runId, tenantId and error in {"{{trigger.body}}"}.
+                    {workflowChoices.some((choice) => choice.triggerType === "error") ? " Workflows triggered by any failure run as well." : ""}
+                  </p>
+                </div>
+              )}
+              <div className="grid gap-1.5">
+                <label htmlFor="minutes-saved" className="label">
+                  Minutes saved per run
+                </label>
+                <input id="minutes-saved" type="number" min={0} max={10080} className="field font-mono" value={minutesSaved} onChange={(event) => setMinutesSaved(event.target.value)} />
+                <p className="hint">How long this takes by hand. Counted for each successful run.</p>
+              </div>
+              <AdvancedToggle
+                open={showAdvanced}
+                onToggle={() => setShowAdvanced(!showAdvanced)}
+                summary={[
+                  Number(maxConcurrent) > 0 ? `${maxConcurrent} at once` : "No limit",
+                  tenantMode === "none" ? "No tenant" : tenantMode === "one" ? "One tenant" : "Each tenant",
+                  workerLabel ? `Pool ${workerLabel}` : "Default pool",
+                  isTemplate ? "Template" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              />
+              {showAdvanced ? (
+                <>
+              <div className="grid gap-1.5">
                 <label htmlFor="workflow-concurrency" className="label">
                   Runs at once
                 </label>
@@ -882,9 +1049,16 @@ export function WorkflowEditor({
                 <label htmlFor="worker-pool" className="label">
                   Worker pool
                 </label>
-                <input id="worker-pool" className="field font-mono" value={workerLabel} onChange={(event) => setWorkerLabel(event.target.value)} placeholder="acme" />
+                <input id="worker-pool" className="field font-mono" list="worker-pools" value={workerLabel} onChange={(event) => setWorkerLabel(event.target.value)} placeholder="Default" />
+                <datalist id="worker-pools">
+                  {pools.filter((pool) => pool.name).map((pool) => (
+                    <option key={pool.name} value={pool.name} />
+                  ))}
+                </datalist>
                 <p className="hint">Blank runs on the worker with no WORKER_LABELS. A named pool runs only on a worker that lists it. A step can name another pool, and that worker has to have it too, because a run stays on one worker.</p>
               </div>
+                </>
+              ) : null}
                   <RunList runs={runs} workflowId={workflow.id} />
                 </>
               )}
@@ -1127,7 +1301,7 @@ function Inspector({
             ) : null)}
           <div className="min-w-0">
             <p className="eyebrow">{kicker}</p>
-            <h2 className="truncate text-sm font-semibold">{title}</h2>
+            <h2 className="text-sm font-semibold [overflow-wrap:anywhere]">{title}</h2>
           </div>
         </div>
         {action}
@@ -1209,6 +1383,16 @@ function CredentialStatus({ step, operation }: { step: StepDraft; operation?: Op
         +
       </Link>
     </span>
+  );
+}
+
+function AdvancedToggle({ open, onToggle, summary }: { open: boolean; onToggle: () => void; summary: string }) {
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-1.5 border-t border-line pt-3 text-left text-[13px]">
+      <Icon name="back" className={`h-3 w-3 text-muted transition-transform ${open ? "-rotate-90" : "rotate-180"}`} />
+      <span className="font-medium">Advanced</span>
+      {open ? null : <span className="ml-auto truncate pl-2 text-[11px] text-muted">{summary}</span>}
+    </button>
   );
 }
 

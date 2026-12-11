@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { asc, eq, inArray } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
-import { getScope, scopeAllows } from "../auth/scope";
+import { getScope, scopeAllows, workflowVisible as visibleInScope } from "../auth/scope";
 import { ForbiddenError, requireRole } from "../auth/session";
 import { getDb } from "../db/client";
 import { integrations, operations, runSteps, runs, tenantMembers, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
@@ -106,6 +106,11 @@ export async function saveWorkflow(draft: WorkflowDraft) {
 
   const db = getDb();
   const id = draft.id ?? crypto.randomUUID();
+  const errorWorkflowId = draft.errorWorkflowId && draft.errorWorkflowId !== id ? draft.errorWorkflowId : null;
+  if (errorWorkflowId) {
+    const [target] = await db.select({ id: workflows.id, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).where(eq(workflows.id, errorWorkflowId));
+    if (!target || !visibleInScope(await getScope(actor), target)) return { error: "The error workflow no longer exists. Pick another one." };
+  }
   if (draft.id) {
     await db
       .update(workflows)
@@ -128,6 +133,8 @@ export async function saveWorkflow(draft: WorkflowDraft) {
         workerLabel: (draft.workerLabel ?? "").trim().slice(0, 40),
         webhookVerify: draft.webhookVerify === "header" || draft.webhookVerify === "hmac" ? draft.webhookVerify : "path",
         webhookHeader: (draft.webhookHeader ?? "").trim().slice(0, 80),
+        errorWorkflowId,
+        minutesSaved: clampInt(draft.minutesSaved ?? 0, 0, 10080),
         updatedAt: new Date(),
       })
       .where(eq(workflows.id, draft.id));
@@ -154,6 +161,8 @@ export async function saveWorkflow(draft: WorkflowDraft) {
       workerLabel: (draft.workerLabel ?? "").trim().slice(0, 40),
       webhookVerify: draft.webhookVerify === "header" || draft.webhookVerify === "hmac" ? draft.webhookVerify : "path",
       webhookHeader: (draft.webhookHeader ?? "").trim().slice(0, 80),
+      errorWorkflowId,
+      minutesSaved: clampInt(draft.minutesSaved ?? 0, 0, 10080),
       webhookToken: randomBytes(24).toString("base64url"),
     });
   }
@@ -234,6 +243,8 @@ export async function duplicateWorkflow(workflowId: string) {
       workerLabel: source.workerLabel,
       webhookVerify: source.webhookVerify,
       webhookHeader: source.webhookHeader,
+      errorWorkflowId: source.errorWorkflowId,
+      minutesSaved: source.minutesSaved,
       webhookToken: randomBytes(24).toString("base64url"),
     });
     if (steps.length > 0) {
@@ -344,6 +355,7 @@ export async function importWorkflows(formData: FormData) {
           maxConcurrent: workflow.maxConcurrent ?? 0,
           webhookResponse: workflow.webhookResponse === "step" ? "step" : "immediate",
           pollIntervalSeconds: workflow.pollIntervalSeconds ?? 300,
+          minutesSaved: clampInt(workflow.minutesSaved ?? 0, 0, 10080),
           webhookToken: randomBytes(24).toString("base64url"),
         });
         if (resolved.length > 0) {
@@ -400,7 +412,7 @@ export async function retryRun(workflowId: string, runId: string) {
   if (!previous || previous.workflowId !== workflowId || !scopeAllows(await getScope(actor), previous.tenantId)) redirect(`/workflows/${workflowId}/runs`);
   const [run] = await db
     .insert(runs)
-    .values({ workflowId, status: "queued", startedBy: actor.email, tenantId: previous.tenantId, triggerPayload: previous.triggerPayload ?? { body: {} } })
+    .values({ workflowId, status: "queued", source: "retry", startedBy: actor.email, tenantId: previous.tenantId, triggerPayload: previous.triggerPayload ?? { body: {} } })
     .returning();
   if (!run) throw new Error("Run was not queued");
   await recordAudit(actor.email, "run.started", workflowId, { runId: run.id });
@@ -425,6 +437,7 @@ export async function retryFromStep(workflowId: string, runId: string, stepKey: 
     .values({
       workflowId,
       status: "queued",
+      source: "retry",
       startedBy: actor.email,
       tenantId: previous.tenantId,
       startStep: stepKey,
@@ -451,7 +464,7 @@ export async function enqueueManualRun(workflowId: string, formData?: FormData) 
   const sample = formData?.get("sampleBody");
   const problem = typeof sample === "string" ? checkSampleBody(sample) : null;
   if (problem) redirect(`/workflows/${workflowId}?error=${encodeURIComponent(problem)}`);
-  const queued = await insertRunsForWorkflow(workflowId, { body: readSampleBody(sample) }, "", actor.id);
+  const queued = await insertRunsForWorkflow(workflowId, { body: readSampleBody(sample) }, "manual", actor.id);
   const run = queued[0];
   if (!run) redirect(`/workflows/${workflowId}?error=${encodeURIComponent("This workflow runs for each tenant, and there are no tenants in scope.")}`);
   await recordAudit(actor.email, "run.started", workflowId, { runId: run.id });

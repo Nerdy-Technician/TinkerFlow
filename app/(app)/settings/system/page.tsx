@@ -1,10 +1,9 @@
-import { desc, sql } from "drizzle-orm";
 import { ConfirmButton } from "@/components/confirm-button";
-import { Notices, Pill, Section, timeAgo } from "@/components/ui";
+import { Notices, Pill, Section, TimeAgo } from "@/components/ui";
 import { pruneRunsNow } from "@/lib/actions/admin";
 import { requireAdminPage } from "@/lib/auth/session";
-import { getDb, getSql } from "@/lib/db/client";
-import { workerHeartbeats } from "@/lib/db/schema";
+import { getSql } from "@/lib/db/client";
+import { workerHealth } from "@/lib/runs/health";
 import { publicUrlReadyForOutside, resolvePublicUrl } from "@/lib/settings/public-url";
 import { getSettings } from "@/lib/settings/store";
 
@@ -12,18 +11,8 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   await requireAdminPage();
   const { error, notice } = await searchParams;
   const settings = await getSettings();
-  const workers = await getDb()
-    .select({
-      id: workerHeartbeats.id,
-      hostname: workerHeartbeats.hostname,
-      startedAt: workerHeartbeats.startedAt,
-      seenAt: workerHeartbeats.seenAt,
-      runsProcessed: workerHeartbeats.runsProcessed,
-      online: sql<boolean>`${workerHeartbeats.seenAt} > now() - interval '30 seconds'`,
-    })
-    .from(workerHeartbeats)
-    .orderBy(desc(workerHeartbeats.seenAt))
-    .limit(10);
+  const health = await workerHealth();
+  const workers = health.workers.slice(0, 20);
   const [stats] = await getSql()<
     {
       queued: number;
@@ -78,27 +67,45 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       <Section
         title="Workers"
         description={online.length === 0 ? "No worker has checked in for 30 seconds. Start one with npm run worker." : "Workers check in every 10 seconds."}
+        actions={
+          <a href="/metrics" className="btn btn-sm" target="_blank" rel="noreferrer">
+            /metrics
+          </a>
+        }
         flush
       >
+        {health.pools.length > 1 || health.pools.some((pool) => pool.name) ? (
+          <div className="flex flex-wrap gap-1.5 border-b border-line px-4 py-2">
+            <span className="eyebrow mr-1 self-center">Pools</span>
+            {health.pools.map((pool) => (
+              <Pill key={pool.name || "default"} tone={pool.online > 0 ? "ok" : "warn"}>
+                {pool.name || "default"} · {pool.online}
+              </Pill>
+            ))}
+          </div>
+        ) : null}
         {workers.length === 0 ? <p className="p-4 text-[13px] text-muted">No worker has ever checked in.</p> : null}
         <ul>
           {workers.map((worker) => {
             const up = worker.online;
             return (
-              <li key={worker.id} className="grid grid-cols-[6rem_minmax(0,1fr)_8rem_8rem_6rem] items-center gap-3 border-b border-line px-4 py-2 text-xs last:border-b-0">
+              <li key={worker.id} className="grid grid-cols-[6rem_minmax(0,1fr)_7rem_8rem_8rem_6rem] items-center gap-3 border-b border-line px-4 py-2 text-xs last:border-b-0">
                 <Pill tone={up ? "ok" : "muted"}>{up ? "online" : "offline"}</Pill>
                 <span className="min-w-0 truncate">
                   <span className="font-mono">{worker.id.slice(0, 8)}</span>
                   <span className="ml-2 text-muted">{worker.hostname}</span>
                 </span>
-                <span className="text-muted">up since {timeAgo(worker.startedAt).replace(" ago", "")}</span>
-                <span className="text-muted">seen {timeAgo(worker.seenAt)}</span>
+                <span className="truncate font-mono text-muted" title="WORKER_LABELS">
+                  {worker.labels || "default"}
+                </span>
+                <span className="text-muted">up since <TimeAgo date={worker.startedAt} bare /></span>
+                <span className="text-muted">seen <TimeAgo date={worker.seenAt} /></span>
                 <span className="text-right font-mono">{worker.runsProcessed} runs</span>
               </li>
             );
           })}
         </ul>
-        {stats?.oldest_queued ? <p className="border-t border-line px-4 py-2 text-xs text-warn">Oldest queued run has waited {timeAgo(stats.oldest_queued).replace(" ago", "")}.</p> : null}
+        {stats?.oldest_queued ? <p className="border-t border-line px-4 py-2 text-xs text-warn">Oldest queued run has waited <TimeAgo date={stats.oldest_queued} bare />.</p> : null}
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">

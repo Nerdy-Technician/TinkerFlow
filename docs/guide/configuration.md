@@ -30,6 +30,7 @@ Sign-in connections can also be set in **Settings → Authentication**. Values i
 | `SETUP_TOKEN` | Required to create the first admin account in the first-run wizard. Unused once an admin exists. |
 | `TINKERFLOW_BREAK_GLASS` | `1` lets local admins sign in with a password when SSO is required and broken. |
 | `CREDENTIALS_KEY_PREVIOUS` | Only while rotating the key (see below). |
+| `METRICS_TOKEN` | Requires `Authorization: Bearer <token>` on `/metrics`. See [Monitoring](./monitoring). |
 
 ## Workers and pools
 

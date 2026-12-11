@@ -199,7 +199,7 @@ export default async function IntegrationPage({
           </div>
 
           <div className="grid gap-4">
-            <section className="panel">
+            <section className="panel scroll-mt-4" id="credentials">
               <div className="panel-head">
                 <h2 className="panel-title">Credential</h2>
                 <span className={`inline-flex items-center gap-1.5 text-xs ${integration.secretCiphertext || integration.authType === "none" ? "text-ok" : "text-warn"}`}>
