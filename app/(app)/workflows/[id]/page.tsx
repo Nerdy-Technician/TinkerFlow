@@ -9,6 +9,7 @@ import { resolvePublicUrl } from "@/lib/settings/public-url";
 import { getSettings } from "@/lib/settings/store";
 import { credentials, tenantMembers, tenants, variables, workflowVersions, workflows } from "@/lib/db/schema";
 import { workerHealth } from "@/lib/runs/health";
+import { getScope, workflowVisible as visibleInScope } from "@/lib/auth/scope";
 import { workflowVisible } from "@/lib/runs/pools";
 import { listOperations, getWorkflow } from "@/lib/workflows/queries";
 import type { Condition } from "@/lib/runner/condition";
@@ -34,7 +35,12 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
   const { workflow, steps, edges, recentRuns } = found;
   const settings = await getSettings();
   const origin = resolvePublicUrl(settings.publicUrl);
-  const workflowRows = await db.select({ id: workflows.id, name: workflows.name, triggerType: workflows.triggerType }).from(workflows).orderBy(asc(workflows.name));
+  const scope = await getScope(user);
+  const workflowRows = (
+    await db.select({ id: workflows.id, name: workflows.name, triggerType: workflows.triggerType, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).orderBy(asc(workflows.name))
+  )
+    .filter((row) => visibleInScope(scope, row))
+    .map((row) => ({ id: row.id, name: row.name, triggerType: row.triggerType }));
   const health = await workerHealth();
   const directory = await formDirectory(user);
 

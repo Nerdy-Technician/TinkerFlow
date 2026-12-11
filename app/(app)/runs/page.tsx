@@ -2,7 +2,7 @@ import Link from "next/link";
 import { asc } from "drizzle-orm";
 import { StepTally } from "@/components/step-tally";
 import { Icon, PageBody, PageHeader, StatusBadge, TimeAgo, formatDuration } from "@/components/ui";
-import { getScope } from "@/lib/auth/scope";
+import { getScope, workflowVisible } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { workflows } from "@/lib/db/schema";
@@ -19,7 +19,9 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const { status, page: pageParam, workflow, from, to } = await searchParams;
   const page = Math.max(0, Number(pageParam) || 0);
   const { rows, hasMore } = await listRecentRuns({ status, workflowId: workflow, from, to }, page, scope);
-  const workflowRows = await getDb().select({ id: workflows.id, name: workflows.name }).from(workflows).orderBy(asc(workflows.name));
+  const workflowRows = (
+    await getDb().select({ id: workflows.id, name: workflows.name, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).orderBy(asc(workflows.name))
+  ).filter((workflow) => workflowVisible(scope, workflow));
   const failures = await failedSteps(rows.filter((run) => run.status === "failed").map((run) => run.id));
   const href = (next: Params) => {
     const query = new URLSearchParams();

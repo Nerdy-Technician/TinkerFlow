@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { asc, eq, inArray } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
-import { getScope, scopeAllows } from "../auth/scope";
+import { getScope, scopeAllows, workflowVisible as visibleInScope } from "../auth/scope";
 import { ForbiddenError, requireRole } from "../auth/session";
 import { getDb } from "../db/client";
 import { integrations, operations, runSteps, runs, tenantMembers, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
@@ -108,8 +108,8 @@ export async function saveWorkflow(draft: WorkflowDraft) {
   const id = draft.id ?? crypto.randomUUID();
   const errorWorkflowId = draft.errorWorkflowId && draft.errorWorkflowId !== id ? draft.errorWorkflowId : null;
   if (errorWorkflowId) {
-    const [target] = await db.select({ id: workflows.id }).from(workflows).where(eq(workflows.id, errorWorkflowId));
-    if (!target) return { error: "The error workflow no longer exists. Pick another one." };
+    const [target] = await db.select({ id: workflows.id, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).where(eq(workflows.id, errorWorkflowId));
+    if (!target || !visibleInScope(await getScope(actor), target)) return { error: "The error workflow no longer exists. Pick another one." };
   }
   if (draft.id) {
     await db

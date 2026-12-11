@@ -2,7 +2,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import Link from "next/link";
 import { AppMark } from "@/components/app-mark";
 import { EmptyState, PageBody, PageHeader, Pill } from "@/components/ui";
-import { getScope } from "@/lib/auth/scope";
+import { getScope, workflowVisible } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
 import { authLabels } from "@/lib/credentials/labels";
 import { credentialKey, credentialUsage } from "@/lib/credentials/usage";
@@ -40,11 +40,17 @@ export default async function CredentialsPage({ searchParams }: { searchParams: 
     .from(credentials)
     .where(scope.all ? undefined : scope.tenantIds.length > 0 ? inArray(credentials.tenantId, scope.tenantIds) : sql`false`);
   const tenantRows = await db.select({ id: tenants.id, name: tenants.name }).from(tenants);
-  const stepRows = await db
-    .select({ workflowId: workflowSteps.workflowId, integrationId: operations.integrationId, credentialId: workflowSteps.credentialId, config: workflowSteps.config })
-    .from(workflowSteps)
-    .leftJoin(operations, eq(operations.id, workflowSteps.operationId));
-  const workflowRows = await db.select({ id: workflows.id, name: workflows.name, imapCredentialId: workflows.imapCredentialId }).from(workflows);
+  // Only count and name workflows this user can see, so tenant-limited staff don't learn other tenants' workflows.
+  const workflowRows = (
+    await db.select({ id: workflows.id, name: workflows.name, imapCredentialId: workflows.imapCredentialId, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows)
+  ).filter((workflow) => workflowVisible(scope, workflow));
+  const visibleIds = new Set(workflowRows.map((workflow) => workflow.id));
+  const stepRows = (
+    await db
+      .select({ workflowId: workflowSteps.workflowId, integrationId: operations.integrationId, credentialId: workflowSteps.credentialId, config: workflowSteps.config })
+      .from(workflowSteps)
+      .leftJoin(operations, eq(operations.id, workflowSteps.operationId))
+  ).filter((step) => visibleIds.has(step.workflowId));
   const usage = credentialUsage(stepRows, workflowRows);
   const names = new Map(workflowRows.map((workflow) => [workflow.id, workflow.name]));
   const appById = new Map(apps.map((app) => [app.id, { id: app.id, name: app.name, iconSrc: appIconSrc({ id: app.id, iconUrl: app.iconUrl, hasUpload: app.hasUpload }) }]));
