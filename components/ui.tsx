@@ -45,6 +45,7 @@ const iconPaths = {
   spark: "M8 2.2 9.1 6.4 13.2 8 9.1 9.6 8 13.8 6.9 9.6 2.8 8l4.1-1.6z",
   reply: "M6.2 4.2 2.6 8l3.6 3.8M3.2 8h6.2a3 3 0 0 1 3 3v1.2",
   stamp: "M8 2.4a5.6 5.6 0 1 0 0 11.2A5.6 5.6 0 0 0 8 2.4zM5.4 8.2l1.8 1.8 3.4-3.6",
+  key: "M5.5 10.5a3 3 0 1 1 2.6-1.5L13.5 14.4M11 11.9l1.4-1.4M9.6 13.3l1-1",
   puzzle: "M3.2 5.4V3.2h2.4c0 .9.7 1.5 1.6 1.5s1.6-.6 1.6-1.5h2.4v2.4c-.9 0-1.5.7-1.5 1.6s.6 1.6 1.5 1.6v2.4H8.8c0-.9-.7-1.5-1.6-1.5s-1.6.6-1.6 1.5H3.2V8.6c.9 0 1.5-.7 1.5-1.6s-.6-1.6-1.5-1.6z",
 } as const;
 
@@ -208,4 +209,18 @@ export function timeAgo(date: Date, now = Date.now()) {
   const days = Math.round(hours / 24);
   if (days < 30) return `${days}d ago`;
   return date.toLocaleDateString();
+}
+
+export function exactTime(date: Date) {
+  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+}
+
+// A relative time ("3h ago") that shows the exact date and time on hover.
+export function TimeAgo({ date, bare = false, className = "" }: { date: Date; bare?: boolean; className?: string }) {
+  const text = timeAgo(date);
+  return (
+    <time dateTime={date.toISOString()} title={exactTime(date)} className={`cursor-help underline decoration-line-strong decoration-dotted underline-offset-2 ${className}`}>
+      {bare ? text.replace(/ ago$/, "") : text}
+    </time>
+  );
 }
