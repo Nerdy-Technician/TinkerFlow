@@ -90,6 +90,12 @@ export function triggerLabel(trigger: TriggerType) {
   return "Manual";
 }
 
-export const popularBuiltins: BuiltinKind[] = ["http", "code", "set", "filter", "loop", "switch", "notify", "approval"];
-export const moreBuiltins: BuiltinKind[] = ["map", "merge", "wait", "stop", "workflow", "email", "ssh", "sql", "ai", "respond", "store"];
+// "What happens next?" The palette groups every built-in step; the Apps group is the installed apps' actions.
+export const paletteGroups: { id: string; label: string; hint: string; kinds: BuiltinKind[] }[] = [
+  { id: "ai", label: "AI", hint: "Ask a model to classify, summarise or draft.", kinds: ["ai"] },
+  { id: "data", label: "Data", hint: "Shape, filter and keep data between runs.", kinds: ["set", "filter", "map", "merge", "store", "sql"] },
+  { id: "flow", label: "Flow", hint: "Branch, loop, wait, stop or call another workflow.", kinds: ["switch", "loop", "wait", "stop", "workflow"] },
+  { id: "core", label: "Core", hint: "Call any URL, run code or a command, send a message.", kinds: ["http", "code", "ssh", "email", "notify", "respond"] },
+  { id: "human", label: "Human review", hint: "Wait for a person to approve before carrying on.", kinds: ["approval"] },
+];
 export const triggerTiles: TriggerType[] = ["manual", "webhook", "cron", "form", "poll", "imap", "error"];

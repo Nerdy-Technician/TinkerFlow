@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { WorkflowEditor } from "@/components/workflow-editor";
 import { deleteWorkflow, duplicateWorkflow, enqueueManualRun } from "@/lib/actions/workflows";
@@ -7,7 +7,8 @@ import { currentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { resolvePublicUrl } from "@/lib/settings/public-url";
 import { getSettings } from "@/lib/settings/store";
-import { credentials, tenantMembers, tenants, variables, workflowVersions } from "@/lib/db/schema";
+import { credentials, tenantMembers, tenants, variables, workflowVersions, workflows } from "@/lib/db/schema";
+import { workerHealth } from "@/lib/runs/health";
 import { workflowVisible } from "@/lib/runs/pools";
 import { listOperations, getWorkflow } from "@/lib/workflows/queries";
 import type { Condition } from "@/lib/runner/condition";
@@ -31,7 +32,10 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
   const versionRows = await db.select().from(workflowVersions).where(eq(workflowVersions.workflowId, id)).orderBy(desc(workflowVersions.createdAt)).limit(8);
   const tenantRows = await db.select({ id: tenants.id, name: tenants.name }).from(tenants);
   const { workflow, steps, edges, recentRuns } = found;
-  const origin = resolvePublicUrl((await getSettings()).publicUrl);
+  const settings = await getSettings();
+  const origin = resolvePublicUrl(settings.publicUrl);
+  const workflowRows = await db.select({ id: workflows.id, name: workflows.name, triggerType: workflows.triggerType }).from(workflows).orderBy(asc(workflows.name));
+  const health = await workerHealth();
   const directory = await formDirectory(user);
 
   return (
@@ -47,6 +51,9 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
         credentials={credentialRows}
         tenants={tenantRows}
         people={directory.users}
+        workflowChoices={workflowRows.filter((row) => row.id !== workflow.id)}
+        pools={health.pools}
+        notifications={{ email: Boolean(settings.failureNotifyEmail && settings.failureNotifyCredentialId), channel: Boolean(settings.failureChannel && settings.failureChannelUrl) }}
         versions={versionRows.map((version) => {
           const snapshot = version.snapshot as { steps?: { stepKey?: string; kind?: string }[] };
           return {
@@ -81,6 +88,8 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
           workerLabel: workflow.workerLabel,
           webhookVerify: workflow.webhookVerify === "header" || workflow.webhookVerify === "hmac" ? workflow.webhookVerify : "path",
           webhookHeader: workflow.webhookHeader,
+          errorWorkflowId: workflow.errorWorkflowId ?? "",
+          minutesSaved: workflow.minutesSaved,
           steps: steps.map((step) => ({
             stepKey: step.stepKey,
             keyManual: step.keyManual,

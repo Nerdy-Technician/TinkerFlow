@@ -3,7 +3,7 @@ import type { OperationChoice, TriggerType } from "@/lib/workflows/types";
 import { AppMark } from "../app-mark";
 import { dragType, type DragPayload } from "../flow-canvas";
 import { Icon, MethodBadge } from "../ui";
-import { builtinLabels, builtinMarks, moreBuiltins, popularBuiltins, triggerIcons, triggerLabel, triggerTiles, type BuiltinKind } from "./catalog";
+import { builtinLabels, builtinMarks, paletteGroups, triggerIcons, triggerLabel, triggerTiles, type BuiltinKind } from "./catalog";
 
 function drag(payload: DragPayload) {
   return (event: React.DragEvent) => {
@@ -32,7 +32,7 @@ export function LeftPanel({
   const [tab, setTab] = useState<"apps" | "vars">("apps");
   const [query, setQuery] = useState("");
   const [openApp, setOpenApp] = useState<string | null>(null);
-  const [showMore, setShowMore] = useState(false);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const needle = query.trim().toLowerCase();
 
   const apps = new Map<string, OperationChoice[]>();
@@ -40,7 +40,10 @@ export function LeftPanel({
     if (operation.hidden) continue;
     apps.set(operation.integrationId, [...(apps.get(operation.integrationId) ?? []), operation]);
   }
-  const builtins = [...popularBuiltins, ...(showMore || needle ? moreBuiltins : [])].filter((kind) => !needle || builtinLabels[kind].toLowerCase().includes(needle));
+  const groups = paletteGroups
+    .map((group) => ({ ...group, kinds: group.kinds.filter((kind) => !needle || `${builtinLabels[kind]} ${group.label}`.toLowerCase().includes(needle)) }))
+    .filter((group) => group.kinds.length > 0);
+  const toggle = (id: string) => setCollapsed((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
 
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-line bg-surface lg:w-64 lg:border-r lg:border-b-0">
@@ -53,34 +56,6 @@ export function LeftPanel({
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
-            {builtins.length > 0 ? (
-              <section className="mb-4">
-                <p className="eyebrow mb-2">{needle ? "Steps" : "Popular actions"}</p>
-                <div className="grid grid-cols-4 gap-2">
-                  {builtins.map((kind) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      disabled={readOnly}
-                      draggable={!readOnly}
-                      onDragStart={drag({ kind: "builtin", builtin: kind })}
-                      onClick={() => onBuiltin(kind)}
-                      title={builtinLabels[kind]}
-                      aria-label={`Add ${builtinLabels[kind]}`}
-                      className="flex aspect-square items-center justify-center rounded-lg transition-transform hover:-translate-y-0.5 disabled:opacity-50"
-                      style={{ background: builtinMarks[kind].tone, color: "white" }}
-                    >
-                      <Icon name={builtinMarks[kind].icon} className="h-5 w-5" />
-                    </button>
-                  ))}
-                </div>
-                {needle ? null : (
-                  <button type="button" onClick={() => setShowMore(!showMore)} className="mt-1.5 text-[11px] text-muted hover:text-ink">
-                    {showMore ? "Fewer" : `${moreBuiltins.length} more`}
-                  </button>
-                )}
-              </section>
-            ) : null}
             {needle ? null : (
               <section className="mb-4">
                 <p className="eyebrow mb-2">Triggers</p>
@@ -102,8 +77,12 @@ export function LeftPanel({
                 </div>
               </section>
             )}
-            <section>
-              <p className="eyebrow mb-1.5">Your apps</p>
+            {needle ? null : <p className="mb-2 text-[13px] font-semibold">What happens next?</p>}
+            {groups.filter((group) => group.id === "ai").map((group) => (
+              <PaletteGroup key={group.id} group={group} open={!collapsed.includes(group.id) || Boolean(needle)} onToggle={() => toggle(group.id)} readOnly={readOnly} onBuiltin={onBuiltin} />
+            ))}
+            <section className="mb-4">
+              <p className="eyebrow mb-1.5">Apps</p>
               {apps.size === 0 ? <p className="text-xs text-muted">Install an app from the store to get its actions here.</p> : null}
               {[...apps.entries()].map(([appId, actions]) => {
                 const name = actions[0]?.integrationName ?? "App";
@@ -149,6 +128,9 @@ export function LeftPanel({
                 );
               })}
             </section>
+            {groups.filter((group) => group.id !== "ai").map((group) => (
+              <PaletteGroup key={group.id} group={group} open={!collapsed.includes(group.id) || Boolean(needle)} onToggle={() => toggle(group.id)} readOnly={readOnly} onBuiltin={onBuiltin} />
+            ))}
           </div>
         </>
       ) : (
@@ -177,4 +159,49 @@ export function LeftPanel({
 
 function matches(action: OperationChoice, needle: string) {
   return [action.method, action.path, action.operationId, action.summary, action.label, action.description].join(" ").toLowerCase().includes(needle);
+}
+
+function PaletteGroup({
+  group,
+  open,
+  onToggle,
+  readOnly,
+  onBuiltin,
+}: {
+  group: { id: string; label: string; hint: string; kinds: BuiltinKind[] };
+  open: boolean;
+  onToggle: () => void;
+  readOnly: boolean;
+  onBuiltin: (kind: BuiltinKind) => void;
+}) {
+  return (
+    <section className="mb-3">
+      <button type="button" onClick={onToggle} aria-expanded={open} title={group.hint} className="mb-1 flex w-full items-center gap-1.5 text-left">
+        <Icon name="back" className={`h-3 w-3 text-muted transition-transform ${open ? "-rotate-90" : "rotate-180"}`} />
+        <span className="eyebrow">{group.label}</span>
+        <span className="ml-auto font-mono text-[10.5px] text-muted">{group.kinds.length}</span>
+      </button>
+      {open ? (
+        <div className="grid grid-cols-2 gap-1">
+          {group.kinds.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              disabled={readOnly}
+              draggable={!readOnly}
+              onDragStart={drag({ kind: "builtin", builtin: kind })}
+              onClick={() => onBuiltin(kind)}
+              aria-label={`Add ${builtinLabels[kind]}`}
+              className="flex min-h-8 min-w-0 cursor-grab items-center gap-1.5 rounded-md border border-line px-1.5 py-1 text-left text-xs leading-tight hover:border-line-strong hover:bg-sunken disabled:cursor-default disabled:opacity-50"
+            >
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded" style={{ background: builtinMarks[kind].tone, color: "white" }}>
+                <Icon name={builtinMarks[kind].icon} className="h-3 w-3" />
+              </span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{builtinLabels[kind]}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
 }
