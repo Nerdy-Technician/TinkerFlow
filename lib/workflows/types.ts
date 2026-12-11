@@ -100,6 +100,8 @@ export type WorkflowDraft = {
   workerLabel?: string;
   webhookVerify?: "path" | "header" | "hmac";
   webhookHeader?: string;
+  errorWorkflowId?: string;
+  minutesSaved?: number;
   steps: StepDraft[];
   edges: EdgeDraft[];
 };

@@ -25,6 +25,7 @@ export type PortableWorkflow = {
   maxConcurrent?: number;
   webhookResponse?: string;
   pollIntervalSeconds?: number;
+  minutesSaved?: number;
   steps: PortableStep[];
   edges: EdgeDraft[];
 };
@@ -87,6 +88,7 @@ function readWorkflow(value: unknown): PortableWorkflow {
     maxConcurrent: numberOrUndefined(record.maxConcurrent),
     webhookResponse: record.webhookResponse === "step" ? "step" : "immediate",
     pollIntervalSeconds: numberOrUndefined(record.pollIntervalSeconds),
+    minutesSaved: numberOrUndefined(record.minutesSaved),
     steps,
     edges,
   };

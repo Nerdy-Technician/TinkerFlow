@@ -118,6 +118,8 @@ export const workflows = pgTable("workflows", {
   workerLabel: text("worker_label").notNull().default(""),
   webhookVerify: text("webhook_verify").notNull().default("path"),
   webhookHeader: text("webhook_header").notNull().default(""),
+  errorWorkflowId: uuid("error_workflow_id"),
+  minutesSaved: integer("minutes_saved").notNull().default(0),
   lastFiredAt: timestamp("last_fired_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
