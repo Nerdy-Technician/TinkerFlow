@@ -10,6 +10,7 @@ const groups: { label: string; links: { href: string; label: string; icon: IconN
     links: [
       { href: "/workflows", label: "Workflows", icon: "flow" },
       { href: "/runs", label: "Runs", icon: "history" },
+      { href: "/data", label: "Data store", icon: "database" },
     ],
   },
   {
@@ -28,6 +29,7 @@ const groups: { label: string; links: { href: string; label: string; icon: IconN
     label: "Manage",
     links: [
       { href: "/integrations", label: "Integrations", icon: "plug" },
+      { href: "/credentials", label: "Credentials", icon: "key" },
       { href: "/settings", label: "Settings", icon: "gear" },
     ],
   },
