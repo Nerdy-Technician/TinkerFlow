@@ -23,7 +23,7 @@ const microsoftGraph: CatalogApp = {
     kind: "inline",
     document: inlineSpec("Microsoft Graph", bearer, [
       { method: "get", path: "/users", operationId: "list_users", summary: "List users", parameters: [query("$filter", "For example startswith(displayName,'A')"), query("$select", "For example id,displayName,mail"), query("$top")] },
-      { method: "get", path: "/users/{id}", operationId: "get_user", summary: "Get a user", parameters: [path("id", "Object id or user principal name")] },
+      { method: "get", path: "/users/{id}", operationId: "get_user", summary: "Get a user", parameters: [path("id", "Object id or user principal name"), query("$select", "For example id,displayName,assignedLicenses")] },
       {
         method: "post",
         path: "/users",
@@ -70,6 +70,7 @@ const microsoftGraph: CatalogApp = {
   hostExample: "https://graph.microsoft.com",
   apiPath: "/v1.0",
   audience: ["msp"],
+  cloud: true,
   notes: ["Each customer consents once at https://login.microsoftonline.com/<their tenant id>/adminconsent?client_id=<your app id>.", "Add a per-tenant credential with that customer's token URL so runs for a tenant use their directory."],
   actions: {
     list_users: { label: "List users", description: "Filter with $filter and pick fields with $select.", featured: true },
@@ -127,6 +128,7 @@ const connectwise: CatalogApp = {
   hostExample: "https://api-na.myconnectwise.net",
   apiPath: "/v4_6_release/apis/3.0",
   audience: ["msp"],
+  cloud: true,
   actions: {
     list_tickets: { label: "List tickets", description: "Narrow with conditions, such as status/name='New'.", featured: true },
     get_ticket: { label: "Get ticket" },
@@ -164,6 +166,7 @@ const autotask: CatalogApp = {
   hostExample: "https://webservices5.autotask.net",
   apiPath: "/ATServicesRest/V1.0",
   audience: ["msp"],
+  cloud: true,
   notes: ["Your zone's host is in the response of https://webservices.autotask.net/ATServicesRest/V1.0/zoneInformation?user=<api username>."],
   actions: {
     query_tickets: { label: "Find tickets", description: "A filter list, such as status equals 1 (New).", featured: true },
@@ -200,6 +203,7 @@ const halo: CatalogApp = {
   hostExample: "https://yourcompany.halopsa.com",
   apiPath: "/api",
   audience: ["msp"],
+  cloud: true,
   actions: {
     list_tickets: { label: "List tickets", description: "Search, or filter by client and status.", featured: true },
     get_ticket: { label: "Get ticket" },
@@ -235,6 +239,7 @@ const syncro: CatalogApp = {
   hostExample: "https://yourcompany.syncromsp.com",
   apiPath: "/api/v1",
   audience: ["msp"],
+  cloud: true,
   actions: {
     list_tickets: { label: "List tickets", featured: true },
     get_ticket: { label: "Get ticket" },
@@ -270,6 +275,7 @@ const ninja: CatalogApp = {
   auth: { type: "oauth2_client_credentials", tokenUrl: "{host}/ws/oauth/token", scope: "monitoring management", hint: "Administration → Apps → API → Client App IDs → Add, as an API Services (machine-to-machine) app with Monitoring and Management scopes and the Client Credentials grant." },
   hostExample: "https://app.ninjarmm.com",
   audience: ["msp"],
+  cloud: true,
   notes: ["Use your region's host: app., eu., oc. or ca.ninjarmm.com."],
   actions: {
     list_organizations: { label: "List organisations", featured: true },
@@ -305,6 +311,7 @@ const datto: CatalogApp = {
   hostExample: "https://pinotage-api.centrastage.net",
   apiPath: "/api",
   audience: ["msp"],
+  cloud: true,
   notes: ["Your platform's API host is shown with your API keys, for example pinotage, merlot, concord or zinfandel."],
   actions: {
     list_sites: { label: "List sites", featured: true },
@@ -336,6 +343,7 @@ const ncentral: CatalogApp = {
   hostExample: "https://ncentral.example.com",
   apiPath: "/api",
   audience: ["msp"],
+  cloud: true,
   actions: {
     list_customers: { label: "List customers", featured: true },
     list_org_units: { label: "List org units" },
@@ -365,6 +373,7 @@ const itGlue: CatalogApp = {
   auth: { type: "apiKey", header: "x-api-key", hint: "Account → Settings → API Keys → Generate API Key. Allow password access only if workflows need it." },
   hostExample: "https://api.itglue.com",
   audience: ["msp"],
+  cloud: true,
   notes: ["EU accounts use https://api.eu.itglue.com, Australian ones https://api.au.itglue.com."],
   actions: {
     list_organizations: { label: "List organisations", featured: true },
@@ -398,6 +407,7 @@ const hudu: CatalogApp = {
   hostExample: "https://yourcompany.huducloud.com",
   apiPath: "/api/v1",
   audience: ["msp"],
+  cloud: true,
   actions: {
     list_companies: { label: "List companies", featured: true },
     get_company: { label: "Get company" },
@@ -431,6 +441,7 @@ const pax8: CatalogApp = {
   hostExample: "https://api.pax8.com",
   apiPath: "/v1",
   audience: ["msp"],
+  cloud: true,
   actions: {
     list_companies: { label: "List companies", featured: true },
     get_company: { label: "Get company" },

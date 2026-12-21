@@ -36,6 +36,9 @@ export type CatalogApp = {
   audience?: Audience[];
   // Works without a credential (public ntfy topics, Healthchecks pings), so a missing one isn't a setup problem.
   authOptional?: boolean;
+  // A hosted service rather than something on your own network: the store unticks "private network",
+  // and fills in hostExample when it isn't a per-company placeholder.
+  cloud?: boolean;
 };
 
 const dash = (slug: string) => ({ source: "dashboard" as const, slug, format: "svg" as const });

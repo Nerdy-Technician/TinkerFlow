@@ -1,4 +1,4 @@
-import { edgeOutcomes, triggerTypes, type EdgeDraft, type EdgeOutcome, type TriggerType } from "./types";
+import { edgeOutcomes, triggerTypes, type EdgeDraft, type EdgeOutcome, type FormField, type FormOptions, type TriggerType } from "./types";
 
 export type PortableStep = {
   stepKey: string;
@@ -26,6 +26,8 @@ export type PortableWorkflow = {
   webhookResponse?: string;
   pollIntervalSeconds?: number;
   minutesSaved?: number;
+  formFields?: FormField[];
+  formOptions?: FormOptions;
   steps: PortableStep[];
   edges: EdgeDraft[];
 };

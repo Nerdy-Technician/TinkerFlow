@@ -21,6 +21,7 @@ export function StoreInstall({
   version,
   defaultHeader,
   specNeedsAuth = false,
+  cloud = false,
   canInstall,
 }: {
   slug: string;
@@ -29,19 +30,20 @@ export function StoreInstall({
   version?: { default: string; label: string };
   defaultHeader?: string;
   specNeedsAuth?: boolean;
+  cloud?: boolean;
   canInstall: boolean;
 }) {
   const [state, check, checking] = useActionState<ProbeState, FormData>(checkStoreApp, null);
   const [installing, setInstalling] = useState(false);
   const [showAuth, setShowAuth] = useState(specNeedsAuth);
   const [values, setValues] = useState({
-    host: "",
+    host: cloud && !/yourcompany|example/i.test(hostExample) ? hostExample : "",
     specPath: "",
     name: "",
     version: version?.default ?? "",
     headerName: defaultHeader ?? "Authorization",
     headerValue: "",
-    allowPrivateNetwork: true,
+    allowPrivateNetwork: !cloud,
     saveHeader: true,
   });
   const text = (key: "host" | "specPath" | "name" | "version" | "headerName" | "headerValue") => ({

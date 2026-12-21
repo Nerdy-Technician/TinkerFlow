@@ -14,7 +14,8 @@ import { insertRunsForWorkflow } from "../runs/queue";
 import { validateEdges } from "../workflows/graph";
 import { normalizeFolder } from "../workflows/folders";
 import { checkSampleBody, readSampleBody } from "../workflows/sample-body";
-import { readPortableFile, resolveSteps } from "../workflows/portable";
+import { readPortableFile } from "../workflows/portable";
+import { insertPortableWorkflow } from "../workflows/insert";
 import { triggerTypes, type FormField, type FormOptions, type WorkflowDraft } from "../workflows/types";
 import { parseInputs, parseOutputs } from "../workflows/io";
 
@@ -368,58 +369,7 @@ export async function importWorkflows(formData: FormData) {
     .innerJoin(integrations, eq(operations.integrationId, integrations.id));
   try {
     await db.transaction(async (tx) => {
-      for (const workflow of portable) {
-        const resolved = resolveSteps(workflow.steps, catalog);
-        const keys = new Set(resolved.map((step) => step.step.stepKey));
-        const edgeError = validateEdges(workflow.edges, keys);
-        if (edgeError) throw new Error(`${workflow.name}: ${edgeError}`);
-        const id = crypto.randomUUID();
-        await tx.insert(workflows).values({
-          id,
-          name: workflow.name,
-          triggerType: workflow.triggerType,
-          cron: workflow.triggerType === "cron" ? workflow.cron : null,
-          folder: workflow.folder ?? "",
-          tags: workflow.tags ?? [],
-          isTemplate: workflow.isTemplate === true,
-          maxConcurrent: workflow.maxConcurrent ?? 0,
-          webhookResponse: workflow.webhookResponse === "step" ? "step" : "immediate",
-          pollIntervalSeconds: workflow.pollIntervalSeconds ?? 300,
-          minutesSaved: clampInt(workflow.minutesSaved ?? 0, 0, 10080),
-          webhookToken: randomBytes(24).toString("base64url"),
-        });
-        if (resolved.length > 0) {
-          await tx.insert(workflowSteps).values(
-            resolved.map((step, position) => ({
-              workflowId: id,
-              position,
-              stepKey: step.step.stepKey,
-              kind: step.step.kind ?? "action",
-              operationId: step.operationId,
-              config: step.step.config ?? {},
-              retries: step.step.retries ?? 0,
-              timeoutMs: step.step.timeoutMs ?? 30000,
-              continueOnError: step.step.continueOnError === true,
-              paginate: step.step.paginate === true,
-              inputTemplate: step.step.input,
-              posX: step.step.x ?? null,
-              posY: step.step.y ?? null,
-            })),
-          );
-        }
-        if (workflow.edges.length > 0) {
-          await tx.insert(workflowEdges).values(
-            workflow.edges.map((edge) => ({
-              workflowId: id,
-              fromKey: edge.from,
-              toKey: edge.to,
-              onStatus: edge.on,
-              port: edge.port ?? "",
-              condition: edge.condition?.left?.trim() ? edge.condition : null,
-            })),
-          );
-        }
-      }
+      for (const workflow of portable) await insertPortableWorkflow(tx, workflow, catalog);
     });
   } catch (error) {
     redirect(`/workflows?error=${encodeURIComponent(error instanceof Error ? error.message : "Could not import that file")}`);

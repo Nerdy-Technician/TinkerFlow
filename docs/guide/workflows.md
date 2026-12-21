@@ -99,6 +99,10 @@ A dropdown's choices can be listed one per line (`value|Label`), filled from a G
 
 **Show this field when** another field equals, doesn't equal, contains, is one of (comma-separated), is empty, or is filled in. A hidden field is skipped, even if required. An **app** (portal) groups forms behind one branded link for a customer, and lists the requests they sent with each one's status: received, in progress, done or could not finish. Requests are matched to the person signed in, or to the browser they were sent from.
 
+## Bundles
+
+**Workflows → Bundles** installs ready-made workflows for common MSP jobs: onboarding and offboarding a Microsoft 365 user, freeing licences from disabled accounts, turning a NinjaOne alert into a HaloPSA ticket, and turning email into a HaloPSA ticket. Each bundle lists the apps it needs (install them from the app store first), the variables to set and what to do after installing. It installs into its own folder, tagged with the bundle's name, as drafts you review and publish.
+
 ## Organising workflows
 
 Put workflows in folders (nest them with a slash, like `Customers / Acme`), tag them, and filter the list by the apps they use, trigger and last result. The tiles above the list filter it too: failing, scheduled, and empty (no steps yet). Each row shows 14 days of runs as a small chart. Every save keeps a version you can restore. Export writes JSON you can keep in git and import again.
