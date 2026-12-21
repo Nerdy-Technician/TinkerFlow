@@ -453,4 +453,68 @@ const pax8: CatalogApp = {
   },
 };
 
-export const mspPacks: CatalogApp[] = [microsoftGraph, connectwise, autotask, halo, syncro, ninja, datto, ncentral, itGlue, hudu, pax8];
+
+const cloudflare: CatalogApp = {
+  slug: "cloudflare",
+  name: "Cloudflare",
+  category: "Network & DNS",
+  summary: "DNS records, tunnels and their public hostnames, and cache purges.",
+  icon: icon("cloudflare"),
+  spec: {
+    kind: "inline",
+    document: inlineSpec("Cloudflare", bearer, [
+      { method: "get", path: "/user/tokens/verify", operationId: "verify_token", summary: "Check the API token" },
+      { method: "get", path: "/zones", operationId: "list_zones", summary: "List zones", parameters: [query("name", "For example example.com")] },
+      { method: "get", path: "/zones/{zone_id}/dns_records", operationId: "list_dns_records", summary: "List DNS records", parameters: [path("zone_id"), query("type", "A, AAAA, CNAME, TXT…"), query("name", "Full record name")] },
+      {
+        method: "post",
+        path: "/zones/{zone_id}/dns_records",
+        operationId: "create_dns_record",
+        summary: "Create a DNS record",
+        parameters: [path("zone_id")],
+        body: obj({ type: str, name: str, content: str, ttl: { type: "integer", description: "1 means automatic" }, proxied: { type: "boolean" }, comment: str }, ["type", "name", "content"]),
+      },
+      {
+        method: "patch",
+        path: "/zones/{zone_id}/dns_records/{dns_record_id}",
+        operationId: "update_dns_record",
+        summary: "Update a DNS record",
+        parameters: [path("zone_id"), path("dns_record_id")],
+        body: obj({ content: str, ttl: int, proxied: { type: "boolean" }, comment: str }),
+      },
+      { method: "delete", path: "/zones/{zone_id}/dns_records/{dns_record_id}", operationId: "delete_dns_record", summary: "Delete a DNS record", parameters: [path("zone_id"), path("dns_record_id")] },
+      { method: "post", path: "/zones/{zone_id}/purge_cache", operationId: "purge_cache", summary: "Purge the cache", parameters: [path("zone_id")], body: obj({ purge_everything: { type: "boolean" }, files: { type: "array", items: str } }) },
+      { method: "get", path: "/accounts/{account_id}/cfd_tunnel", operationId: "list_tunnels", summary: "List tunnels", parameters: [path("account_id"), query("is_deleted", "false to hide deleted tunnels")] },
+      { method: "get", path: "/accounts/{account_id}/cfd_tunnel/{tunnel_id}", operationId: "get_tunnel", summary: "Get a tunnel", parameters: [path("account_id"), path("tunnel_id")] },
+      { method: "get", path: "/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations", operationId: "get_tunnel_config", summary: "Get a tunnel's public hostnames", parameters: [path("account_id"), path("tunnel_id")] },
+      {
+        method: "put",
+        path: "/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations",
+        operationId: "set_tunnel_config",
+        summary: "Set a tunnel's public hostnames",
+        parameters: [path("account_id"), path("tunnel_id")],
+        body: obj({ config: obj({ ingress: { type: "array", description: 'Hostname rules ending with a catch-all, e.g. [{"hostname":"app.example.com","service":"http://10.0.0.5:8080"},{"service":"http_status:404"}]', items: anyObject } }, ["ingress"]) }, ["config"]),
+      },
+    ]),
+  },
+  auth: { type: "bearer", hint: "My Profile → API Tokens → Create Token, with Zone DNS Edit (and Account Cloudflare Tunnel Edit for tunnels)." },
+  hostExample: "https://api.cloudflare.com",
+  apiPath: "/client/v4",
+  audience: ["homelab", "msp"],
+  cloud: true,
+  actions: {
+    verify_token: { label: "Check token", description: "Answers when the token is valid and active." },
+    list_zones: { label: "List zones", description: "Your domains with their zone ids.", featured: true },
+    list_dns_records: { label: "List DNS records", description: "Filter by type and name.", featured: true },
+    create_dns_record: { label: "Create DNS record", description: "Type, name and content; proxied puts it behind Cloudflare.", featured: true },
+    update_dns_record: { label: "Update DNS record", description: "Change the content, TTL or proxy setting, such as pointing an A record at a new IP." },
+    delete_dns_record: { label: "Delete DNS record" },
+    purge_cache: { label: "Purge cache", description: "Everything, or a list of URLs." },
+    list_tunnels: { label: "List tunnels", featured: true },
+    get_tunnel: { label: "Get tunnel", description: "Status and connections." },
+    get_tunnel_config: { label: "Get tunnel hostnames", description: "The public hostname rules the tunnel serves." },
+    set_tunnel_config: { label: "Set tunnel hostnames", description: "Replaces the hostname rules; keep a final catch-all rule.", featured: true },
+  },
+};
+
+export const mspPacks: CatalogApp[] = [microsoftGraph, connectwise, autotask, halo, syncro, ninja, datto, ncentral, itGlue, hudu, pax8, cloudflare];

@@ -2,7 +2,7 @@
 
 # Integrated apps
 
-The app store in **Integrations → App store** has 80 apps ready to install. Each one knows where its OpenAPI spec lives, how it signs in, and what a typical address looks like, so installing one is: enter your server's address, paste a key, and pick **Install**.
+The app store in **Integrations → App store** has 81 apps ready to install. Each one knows where its OpenAPI spec lives, how it signs in, and what a typical address looks like, so installing one is: enter your server's address, paste a key, and pick **Install**.
 
 Any app that isn't listed works too, as long as it has an OpenAPI or Swagger spec. See [OpenAPI import](./openapi).
 
@@ -56,6 +56,7 @@ The **Who it's for** filter in the store narrows the list to homelab, MSP or sec
 | App | What you can automate | Spec | Sign-in |
 |---|---|---|---|
 | **AdGuard Home** | Filtering, rewrites, clients, query log, and protection toggles. | Published | Username and password |
+| **Cloudflare** <Badge type="tip" text="pack, msp" /> | DNS records, tunnels and their public hostnames, and cache purges. | Included in the pack | Bearer token |
 | **Headscale** | Nodes, users, pre-auth keys, routes, and policy. | Published | Bearer token |
 | **Pi-hole v6** | Domains, lists, groups, clients, and blocking state. | Read from your server | API key |
 | **PowerDNS** | Zones, records, cryptokeys, and TSIG keys on the authoritative server. | Published | API key |
@@ -97,7 +98,7 @@ The **Who it's for** filter in the store narrows the list to homelab, MSP or sec
 | **Portainer CE** | Environments, stacks, containers, registries, and users. | Published | API key |
 | **Proxmox VE** | Nodes, VMs, containers, storage, backups, and cluster tasks. | Published (Proxmox API viewer) | API key |
 | **Qdrant** | Collections, points, snapshots, and cluster shards. | Published | API key |
-| **Tactical RMM** | Agents, clients, sites, scripts, checks, and alerts. | Read from your server | API key |
+| **Tactical RMM** <Badge type="tip" text="pack, msp" /> | Agents, clients, sites, scripts, checks, and alerts. | Read from your server | API key |
 | **Weaviate** | Collections, objects, batch imports, and GraphQL. | Published | Bearer token |
 | **Zipkin** | Traces, spans, services, and dependencies. | Published | None |
 
