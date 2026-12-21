@@ -3,7 +3,7 @@ import { EmptyState, Notices, PageBody, PageHeader, Pill, TimeAgo } from "@/comp
 import { decideTask } from "@/lib/actions/approvals";
 import { getScope } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
-import { assignedTo, pendingTasks, recentDecisions } from "@/lib/tasks/queries";
+import { assignedTo, mayDecideTask, pendingTasks, recentDecisions } from "@/lib/tasks/queries";
 
 export default async function TasksPage({ searchParams }: { searchParams: Promise<{ show?: string; notice?: string; error?: string }> }) {
   const user = await currentUser();
@@ -60,6 +60,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
                       </details>
                     ) : null}
                     <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+                      {mayDecideTask(user, task.config) ? (
                       <form action={decideTask.bind(null, task.id)} className="flex flex-1 gap-2 sm:flex-none">
                         <button type="submit" name="decision" value="approved" className="btn btn-primary flex-1 sm:flex-none">
                           Approve
@@ -68,6 +69,9 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
                           Reject
                         </button>
                       </form>
+                      ) : (
+                        <span className="text-xs text-muted">Waiting on the people this approval names.</span>
+                      )}
                       <Link href={`/workflows/${task.workflowId}/runs/${task.runId}`} className="btn btn-ghost btn-sm ml-auto">
                         Open run
                       </Link>

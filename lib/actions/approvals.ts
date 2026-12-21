@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
 import { getScope, scopeAllows } from "../auth/scope";
@@ -8,7 +8,8 @@ import { sessionUser } from "../auth/session";
 import { getDb } from "../db/client";
 import { canDecide } from "../runs/approve";
 import { getSettings } from "../settings/store";
-import { approvals, runs } from "../db/schema";
+import { approvals, runs, workflowSteps } from "../db/schema";
+import { mayDecideTask } from "../tasks/queries";
 import { applyDecision } from "../runs/decide";
 import { currentUser } from "../auth/session";
 
@@ -41,6 +42,9 @@ export async function decideTask(approvalId: string, formData: FormData) {
   const [row] = await db.select().from(approvals).where(eq(approvals.id, approvalId));
   if (!row || row.status !== "pending") redirect("/tasks?notice=Already decided");
   const [run] = await db.select().from(runs).where(eq(runs.id, row.runId));
+  if (!run || run.status !== "waiting") redirect("/tasks?notice=That run is no longer waiting");
+  const [step] = await db.select({ config: workflowSteps.config }).from(workflowSteps).where(and(eq(workflowSteps.workflowId, run.workflowId), eq(workflowSteps.stepKey, row.stepKey)));
+  if (!mayDecideTask(user, step?.config)) redirect(`/tasks?error=${encodeURIComponent("Only the people this approval names, or an operator, can decide it here.")}`);
   const refused = canDecide({
     needSignIn: true,
     approver: user.email,

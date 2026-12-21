@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { tenantFilter, type Scope } from "../auth/scope";
 import { getDb } from "../db/client";
 import { approvals, runs, tenants, workflowSteps, workflows } from "../db/schema";
+import { hasRole, type Role } from "../auth/roles";
 
 // Approvals waiting on a person, newest first, limited to what the viewer may see.
 export async function pendingTasks(scope: Scope) {
@@ -46,6 +47,11 @@ export async function countPendingTasks(scope: Scope): Promise<number> {
     .innerJoin(runs, eq(approvals.runId, runs.id))
     .where(and(eq(approvals.status, "pending"), eq(runs.status, "waiting"), tenantFilter(scope, runs.tenantId)));
   return row?.value ?? 0;
+}
+
+// From the inbox, a person decides when the approval names them, or when they're an operator or above.
+export function mayDecideTask(user: { email: string; role: Role }, config: unknown): boolean {
+  return assignedTo(config, user.email) || hasRole(user.role, "operator");
 }
 
 // Whether an approval step names this person: its "to" can list several addresses.
