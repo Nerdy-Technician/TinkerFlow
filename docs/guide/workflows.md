@@ -67,6 +67,12 @@ A workflow can declare **inputs** (name, type, required, default) and **outputs*
 Call it from another workflow with a **Sub-workflow** step: pick the workflow and fill in its inputs as a form. The step's output is the declared outputs, read as `{{steps.<key>.json.<name>}}`, or every step's result when none are declared. Workflows with inputs or outputs also appear under **Your workflows** in the palette. Runs started through the API check the inputs too, and get a 400 that says what's wrong.
 :::
 
+## Alert inbox
+
+::: v-pre
+**Alert inbox** (under Manage) gives one address that any monitoring, RMM or security tool can post alerts to; add `?source=name` to tell tools apart. **Routes** are checked top to bottom and the first enabled one that matches starts its workflow, with the alert as `{{trigger.body}}`. A route checks a field (a path such as `severity` or `data.host`, or any expression with filters) with equals, contains, is present, more than and so on; a route with no field matches everything, for a catch-all at the bottom. A route can also name a **customer field**, matched against tenant slugs and names, so a per-tenant workflow runs for that customer only; if no tenant matches, nothing starts. Anything no route matches can start a fallback workflow, or just be logged. **Recent alerts** shows the last 40 with where each went. Only staff who aren't limited to tenants manage the inbox.
+:::
+
 ## Error workflows
 
 ::: v-pre

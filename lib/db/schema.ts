@@ -200,6 +200,35 @@ export const workflowTests = pgTable("workflow_tests", {
   lastResult: jsonb("last_result"),
 });
 
+export const alertRoutes = pgTable("alert_routes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  position: integer("position").notNull().default(0),
+  name: text("name").notNull(),
+  // An expression read from the alert, such as {{trigger.body.severity}}, compared with value.
+  field: text("field").notNull().default(""),
+  op: text("op").notNull().default("equals"),
+  value: text("value").notNull().default(""),
+  workflowId: uuid("workflow_id")
+    .notNull()
+    .references(() => workflows.id, { onDelete: "cascade" }),
+  // Where the alert names the customer, matched against tenant slugs and names.
+  tenantField: text("tenant_field").notNull().default(""),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const alertEvents = pgTable("alert_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  source: text("source").notNull().default(""),
+  payload: jsonb("payload").notNull().default({}),
+  routeId: uuid("route_id"),
+  routeName: text("route_name").notNull().default(""),
+  tenantId: uuid("tenant_id"),
+  runIds: jsonb("run_ids").notNull().default([]),
+  note: text("note").notNull().default(""),
+});
+
 export const credentials = pgTable("credentials", {
   id: uuid("id").primaryKey().defaultRandom(),
   integrationId: uuid("integration_id").references(() => integrations.id, { onDelete: "cascade" }),
