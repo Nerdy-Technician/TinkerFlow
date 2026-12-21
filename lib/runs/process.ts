@@ -23,6 +23,8 @@ import { credentialUses } from "./credential-uses";
 import { overlayTenantVariables } from "../variables/tenant";
 import { sendGelf } from "./gelf";
 import { retryPlan } from "./retry";
+import { renderTemplate } from "../runner/template";
+import { applyInputs, parseInputs, parseOutputs } from "../workflows/io";
 import { insertRunsForWorkflow } from "./queue";
 import { errorTargets } from "./error-targets";
 
@@ -79,6 +81,22 @@ export async function claimNextRunId(labels = parseWorkerLabels(process.env.WORK
     await tx`UPDATE runs SET status = 'running', started_at = now() WHERE id = ${id}`;
     return id;
   });
+}
+
+// Runs another workflow inline. Declared inputs are checked first; declared outputs are what the
+// caller gets back, otherwise every step's output keyed by step.
+async function callWorkflow(workflowId: string, input: unknown, depth: number): Promise<unknown> {
+  const [child] = await getDb().select({ name: workflows.name, inputs: workflows.inputs, outputs: workflows.outputs }).from(workflows).where(eq(workflows.id, workflowId));
+  if (!child) throw new Error("The sub-workflow no longer exists.");
+  const applied = applyInputs(parseInputs(child.inputs), input);
+  if (!applied.ok) throw new Error(`${child.name}: ${applied.error}`);
+  const result = await executeWorkflow(workflowId, { body: applied.value }, depth);
+  if (result.status === "failed") throw new Error(result.error ?? "The workflow failed.");
+  const byStep = Object.fromEntries(result.steps.map((step) => [step.key, step.json]));
+  const outputs = parseOutputs(child.outputs);
+  if (outputs.length === 0) return byStep;
+  const context = { trigger: { body: applied.value }, steps: Object.fromEntries(Object.entries(byStep).map(([key, json]) => [key, { json }])), vars: {} };
+  return Object.fromEntries(outputs.map((output) => [output.name, renderTemplate(output.value, context)]));
 }
 
 type StepRow = typeof workflowSteps.$inferSelect;
@@ -234,10 +252,7 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
         .set({ secretCiphertext: sealSecret(withTokens(openSecret(row?.secretCiphertext ?? null), tokens)), updatedAt: new Date() })
         .where(eq(integrations.id, integrationId));
     },
-    runWorkflow: (id, input, nextDepth) => executeWorkflow(id, { body: input }, nextDepth).then((result) => {
-      if (result.status === "failed") throw new Error(result.error ?? "The workflow failed.");
-      return Object.fromEntries(result.steps.map((step) => [step.key, step.json]));
-    }),
+    runWorkflow: (id, input, nextDepth) => callWorkflow(id, input, nextDepth),
     store: async ({ op, key, value }) => {
       const tenantId = runRow?.tenantId ?? null;
       if (op === "delete") {

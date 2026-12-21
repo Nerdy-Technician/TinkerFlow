@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { WorkflowEditor } from "@/components/workflow-editor";
 import { deleteWorkflow, duplicateWorkflow, enqueueManualRun, publishWorkflow } from "@/lib/actions/workflows";
 import { draftChanges, type PublishedEdge, type PublishedStep } from "@/lib/workflows/publish";
+import { parseInputs, parseOutputs } from "@/lib/workflows/io";
 import { hasRole } from "@/lib/auth/roles";
 import { currentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
@@ -38,10 +39,13 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
   const origin = resolvePublicUrl(settings.publicUrl);
   const scope = await getScope(user);
   const workflowRows = (
-    await db.select({ id: workflows.id, name: workflows.name, triggerType: workflows.triggerType, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).orderBy(asc(workflows.name))
+    await db
+      .select({ id: workflows.id, name: workflows.name, triggerType: workflows.triggerType, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId, inputs: workflows.inputs, outputs: workflows.outputs })
+      .from(workflows)
+      .orderBy(asc(workflows.name))
   )
     .filter((row) => visibleInScope(scope, row))
-    .map((row) => ({ id: row.id, name: row.name, triggerType: row.triggerType }));
+    .map((row) => ({ id: row.id, name: row.name, triggerType: row.triggerType, inputs: parseInputs(row.inputs), outputs: parseOutputs(row.outputs) }));
   const health = await workerHealth();
   const directory = await formDirectory(user);
   const changes =
@@ -114,6 +118,8 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
           minutesSaved: workflow.minutesSaved,
           retryAttempts: workflow.retryAttempts,
           retryDelaySeconds: workflow.retryDelaySeconds,
+          inputs: parseInputs(workflow.inputs),
+          outputs: parseOutputs(workflow.outputs),
           steps: steps.map((step) => ({
             stepKey: step.stepKey,
             keyManual: step.keyManual,

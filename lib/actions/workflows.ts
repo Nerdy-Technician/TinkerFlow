@@ -16,6 +16,7 @@ import { normalizeFolder } from "../workflows/folders";
 import { checkSampleBody, readSampleBody } from "../workflows/sample-body";
 import { readPortableFile, resolveSteps } from "../workflows/portable";
 import { triggerTypes, type FormOptions, type WorkflowDraft } from "../workflows/types";
+import { parseInputs, parseOutputs } from "../workflows/io";
 
 function cleanFormOptions(options: FormOptions | undefined): FormOptions {
   const access = options?.access === "signed_in" || options?.access === "tenant" ? options.access : "public";
@@ -137,6 +138,8 @@ export async function saveWorkflow(draft: WorkflowDraft) {
         minutesSaved: clampInt(draft.minutesSaved ?? 0, 0, 10080),
         retryAttempts: clampInt(draft.retryAttempts ?? 0, 0, 5),
         retryDelaySeconds: clampInt(draft.retryDelaySeconds ?? 60, 5, 3600),
+        inputs: parseInputs(draft.inputs),
+        outputs: parseOutputs(draft.outputs),
         updatedAt: new Date(),
       })
       .where(eq(workflows.id, draft.id));
@@ -167,6 +170,8 @@ export async function saveWorkflow(draft: WorkflowDraft) {
       minutesSaved: clampInt(draft.minutesSaved ?? 0, 0, 10080),
       retryAttempts: clampInt(draft.retryAttempts ?? 0, 0, 5),
       retryDelaySeconds: clampInt(draft.retryDelaySeconds ?? 60, 5, 3600),
+      inputs: parseInputs(draft.inputs),
+      outputs: parseOutputs(draft.outputs),
       webhookToken: randomBytes(24).toString("base64url"),
     });
   }
@@ -256,6 +261,8 @@ export async function duplicateWorkflow(workflowId: string) {
       minutesSaved: source.minutesSaved,
       retryAttempts: source.retryAttempts,
       retryDelaySeconds: source.retryDelaySeconds,
+      inputs: source.inputs,
+      outputs: source.outputs,
       webhookToken: randomBytes(24).toString("base64url"),
     });
     if (steps.length > 0) {

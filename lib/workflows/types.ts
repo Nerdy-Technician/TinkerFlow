@@ -1,3 +1,4 @@
+import type { WorkflowInput, WorkflowOutput } from "./io";
 import type { Condition } from "../runner/condition";
 
 export const triggerTypes = ["manual", "webhook", "cron", "form", "error", "poll", "imap"] as const;
@@ -104,6 +105,8 @@ export type WorkflowDraft = {
   minutesSaved?: number;
   retryAttempts?: number;
   retryDelaySeconds?: number;
+  inputs?: WorkflowInput[];
+  outputs?: WorkflowOutput[];
   steps: StepDraft[];
   edges: EdgeDraft[];
 };

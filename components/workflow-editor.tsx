@@ -21,6 +21,7 @@ import { FormDesigner, FormFieldInspector, FormSettingsInspector } from "./form-
 import { AppMark } from "./app-mark";
 import { builtinConfig, builtinLabels, builtinMarks, BuiltinMark, triggerIcons, triggerLabel, type BuiltinKind } from "./editor/catalog";
 import { DebugPanel } from "./editor/debug-panel";
+import { InputsEditor, OutputsEditor, WorkflowCallFields, type CallableWorkflow } from "./editor/workflow-io";
 import { LeftPanel } from "./editor/left-panel";
 import { FlowCanvas, type CanvasSelection, type DragPayload, type FitOptions } from "./flow-canvas";
 import { StepInputs } from "./step-inputs";
@@ -75,7 +76,7 @@ export function WorkflowEditor({
   publish?: { action?: (formData: FormData) => void | Promise<void>; version: number; publishedAt: string | null; publishedBy: string; changes: DraftChanges | null };
   tenants?: { id: string; name: string }[];
   people?: { label: string; value: string }[];
-  workflowChoices?: { id: string; name: string; triggerType: string }[];
+  workflowChoices?: CallableWorkflow[];
   pools?: { name: string; online: number }[];
   notifications?: { email: boolean; channel: boolean };
   webhookUrl?: string;
@@ -119,6 +120,8 @@ export function WorkflowEditor({
   const [minutesSaved, setMinutesSaved] = useState(String(workflow.minutesSaved ?? 0));
   const [retryAttempts, setRetryAttempts] = useState(String(workflow.retryAttempts ?? 0));
   const [retryDelaySeconds, setRetryDelaySeconds] = useState(String(workflow.retryDelaySeconds ?? 60));
+  const [inputs, setInputs] = useState(workflow.inputs ?? []);
+  const [outputs, setOutputs] = useState(workflow.outputs ?? []);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [webhookAdvanced, setWebhookAdvanced] = useState((workflow.webhookResponse ?? "immediate") !== "immediate" || (workflow.webhookVerify ?? "path") !== "path");
   const [compareId, setCompareId] = useState<string | null>(null);
@@ -249,6 +252,13 @@ export function WorkflowEditor({
   function addBuiltin(kind: BuiltinKind, position?: { x: number; y: number }) {
     const { from, x, y } = placeNew(position);
     addStep({ stepKey: nextKey(kind), kind, operationId: "", credentialId: "", config: builtinConfig[kind], inputTemplate: "{}", retries: 0, timeoutMs: 30000, x, y }, from);
+  }
+
+  function addWorkflowCall(target: CallableWorkflow) {
+    const { from, x, y } = placeNew();
+    const config = JSON.stringify({ workflowId: target.id, input: Object.fromEntries((target.inputs ?? []).map((field) => [field.name, ""])) }, null, 2);
+    const base = target.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "workflow";
+    addStep({ stepKey: nextKey(base), kind: "workflow", operationId: "", credentialId: "", config, inputTemplate: "{}", retries: 0, timeoutMs: 30000, x, y }, from);
   }
 
   function dropOnCanvas(payload: DragPayload, position: { x: number; y: number }) {
@@ -428,6 +438,8 @@ export function WorkflowEditor({
           minutesSaved: Number(minutesSaved) || 0,
           retryAttempts: Number(retryAttempts) || 0,
           retryDelaySeconds: Number(retryDelaySeconds) || 60,
+          inputs,
+          outputs,
           steps,
           edges,
         });
@@ -445,6 +457,8 @@ export function WorkflowEditor({
           readOnly={readOnly}
           onAction={addOperation}
           onBuiltin={addBuiltin}
+          workflows={workflowChoices}
+          onWorkflow={addWorkflowCall}
           onTrigger={(next) => {
             setTrigger(next);
             setSelection({ kind: "trigger" });
@@ -1055,6 +1069,11 @@ export function WorkflowEditor({
                   Runs the whole workflow again, waiting twice as long each time. Error workflows and alerts wait for the last attempt, and a run that still fails goes to the dead-letter queue on the Runs page.
                 </p>
               </div>
+              <div className="grid gap-3 border-t border-line pt-3">
+                <InputsEditor inputs={inputs} onChange={setInputs} disabled={readOnly} />
+                <OutputsEditor outputs={outputs} onChange={setOutputs} disabled={readOnly} />
+                <p className="hint">Other workflows call this one with a Sub-workflow step and get a form for these inputs. The API checks them too. Once declared, the workflow also shows under Your workflows in the palette.</p>
+              </div>
               <AdvancedToggle
                 open={showAdvanced}
                 onToggle={() => setShowAdvanced(!showAdvanced)}
@@ -1234,12 +1253,17 @@ export function WorkflowEditor({
                 onChange={(config) => updateStep(selection.index, { config })}
               />
                   ) : selectedStep.kind !== "action" ? (
+              <div className="grid gap-3">
+                {selectedStep.kind === "workflow" ? (
+                  <WorkflowCallFields config={selectedStep.config} workflows={workflowChoices} disabled={readOnly} onChange={(config) => updateStep(selection.index, { config })} />
+                ) : null}
               <div className="grid gap-1.5">
                 <label htmlFor="step-config" className="label">
                   {builtinLabels[selectedStep.kind]} settings
                 </label>
                 <textarea id="step-config" className="field min-h-40 font-mono text-xs" value={selectedStep.config} onChange={(event) => updateStep(selection.index, { config: event.target.value })} />
                 <p className="hint">Loop outputs are each and done. Switch outputs are the case names, plus default. Code returns a value. JavaScript can say return input. Python assigns result.</p>
+              </div>
               </div>
                   ) : null}
                   {selectedStep.kind === "action" ? (
@@ -1745,12 +1769,13 @@ function portFor(step?: StepDraft) {
 }
 
 
-// Which version triggers run, and what the saved draft changes since then.
+// Which version triggers run, and what the saved draft changes since then. Kept to one short line
+// so the toolbar fits beside an open step panel; the details are in the tooltip.
 function PublishStatus({ publish, unsaved }: { publish: { version: number; publishedAt: string | null; publishedBy: string; changes: DraftChanges | null }; unsaved: boolean }) {
   if (publish.version === 0) {
     return (
-      <span className="max-w-48 px-1 text-[11px] leading-tight text-muted" title="Until the first publish, triggers run whatever was saved last.">
-        Not published. Triggers run the saved draft.
+      <span className="px-1 text-[11px] whitespace-nowrap text-muted" title="Until the first publish, triggers run whatever was saved last.">
+        Not published
       </span>
     );
   }
@@ -1764,10 +1789,16 @@ function PublishStatus({ publish, unsaved }: { publish: { version: number; publi
       ].filter(Boolean)
     : [];
   const detail = changes ? [...changes.added.map((key) => `+ ${key}`), ...changes.changed.map((key) => `~ ${key}`), ...changes.removed.map((key) => `− ${key}`)].join("\n") : "";
+  const summary = unsaved ? "Unsaved edits" : parts.length ? `Draft: ${parts.join(", ")}` : "Draft matches what's live";
+  const pending = unsaved || parts.length > 0;
   return (
-    <span className="max-w-52 px-1 text-[11px] leading-tight" title={`v${publish.version} published${publish.publishedBy ? ` by ${publish.publishedBy}` : ""}${publish.publishedAt ? `, ${publish.publishedAt}` : ""}${detail ? `\n\n${detail}` : ""}`}>
+    <span
+      className="flex items-center gap-1.5 px-1 text-[11px] whitespace-nowrap"
+      title={`v${publish.version} published${publish.publishedBy ? ` by ${publish.publishedBy}` : ""}${publish.publishedAt ? `, ${publish.publishedAt}` : ""}\n${summary}${detail ? `\n\n${detail}` : ""}`}
+    >
       <span className="font-medium text-ok">v{publish.version} live</span>
-      <span className="block text-muted">{unsaved ? "Unsaved edits" : parts.length ? `Draft: ${parts.join(", ")}` : "Draft matches"}</span>
+      {pending ? <span className="h-1.5 w-1.5 rounded-full bg-warn" aria-label={summary} /> : null}
+      <span className="hidden text-muted 2xl:inline">{summary}</span>
     </span>
   );
 }

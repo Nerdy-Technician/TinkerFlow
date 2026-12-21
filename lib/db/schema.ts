@@ -127,6 +127,8 @@ export const workflows = pgTable("workflows", {
   publishedEdges: jsonb("published_edges"),
   publishedAt: timestamp("published_at", { withTimezone: true }),
   publishedBy: text("published_by").notNull().default(""),
+  inputs: jsonb("inputs").notNull().default([]),
+  outputs: jsonb("outputs").notNull().default([]),
   lastFiredAt: timestamp("last_fired_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

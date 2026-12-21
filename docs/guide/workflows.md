@@ -43,6 +43,14 @@ Manual, schedule (cron, in UTC), webhook, form, polling an app action for change
 
 The trigger's **Settings** tab holds the folder, tags, error workflow and minutes saved per run. Each successful run records the minutes saved at the time it finished, and the **Dashboard** adds them up overall and per customer. Concurrency, template, tenant and worker pool are under **Advanced**.
 
+## Inputs and outputs
+
+::: v-pre
+A workflow can declare **inputs** (name, type, required, default) and **outputs** (a name and an expression such as `{{steps.lookup.json.id}}`) in its Settings. Types are text, number, true/false and JSON; values are converted on the way in, and a missing required input or a value of the wrong type fails the call with a message naming the field.
+
+Call it from another workflow with a **Sub-workflow** step: pick the workflow and fill in its inputs as a form. The step's output is the declared outputs, read as `{{steps.<key>.json.<name>}}`, or every step's result when none are declared. Workflows with inputs or outputs also appear under **Your workflows** in the palette. Runs started through the API check the inputs too, and get a 400 that says what's wrong.
+:::
+
 ## Error workflows
 
 ::: v-pre
