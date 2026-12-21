@@ -373,6 +373,11 @@ export function WorkflowEditor({
   }
 
   const selectedStep = selection.kind === "step" ? steps[selection.index] : undefined;
+  const previewScope = {
+    trigger: { body: readSample(sampleBody) },
+    steps: Object.fromEntries(Object.entries(pinnedSamples(steps, steps.map((step) => step.stepKey))).map(([key, json]) => [key, { json }])),
+    vars: Object.fromEntries(variableNames.map((name) => [name, `‹${name}›`])),
+  };
   const selectedOperation = operations.find((operation) => operation.id === selectedStep?.operationId);
   const checklist = productionChecklist({
     stepCount: steps.length,
@@ -459,6 +464,7 @@ export function WorkflowEditor({
           onBuiltin={addBuiltin}
           workflows={workflowChoices}
           onWorkflow={addWorkflowCall}
+          previewScope={previewScope}
           onTrigger={(next) => {
             setTrigger(next);
             setSelection({ kind: "trigger" });
@@ -1801,4 +1807,12 @@ function PublishStatus({ publish, unsaved }: { publish: { version: number; publi
       <span className="hidden text-muted 2xl:inline">{summary}</span>
     </span>
   );
+}
+
+function readSample(text: string): unknown {
+  try {
+    return text.trim() ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
 }

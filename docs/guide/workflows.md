@@ -31,6 +31,14 @@ A link fires when its source step succeeds, fails, or either, and can carry a co
 | `{{vars.<name>}}` | A workspace or tenant variable. |
 | `{{item}}` | The current item inside a loop, or the current batch when the loop has a batch size. |
 
+### Filters
+
+Add filters after a value with `|`, left to right: `{{ steps.get.json.name | trim | title }}`, `{{ trigger.body.tags | join(", ") | default("none") }}`, `{{ steps.list.json | where("status", "open") | length }}`. Arguments are quoted text, numbers, or other paths. Paths can use dots or brackets (`items.0.id`, `items[0].id`), and `now` is the current time. A placeholder that is the whole field keeps its type (a list stays a list); inside text, lists and objects are written as JSON.
+
+Text: `default`, `upper`, `lower`, `title`, `trim`, `replace`, `split`, `truncate`, `urlencode`, `b64encode`, `b64decode`. Numbers: `number`, `int`, `round`, `abs`, `bool`. Lists and objects: `length`, `first`, `last`, `join`, `keys`, `values`, `map`, `where`, `sort`, `reverse`, `unique`, `sum`, `min`, `max`, `slice`, `flatten`, `contains`. Other: `json`, `fromjson`, `date` (UTC, with `YYYY MM DD HH mm ss`). An unknown filter or a broken expression fails the step with a message saying what's wrong.
+
+**Try an expression**, at the top of the palette's **Vars** tab, renders an expression live against the toolbar's sample input and any pinned step results, and suggests paths from that data and filters after a `|`.
+
 A step reached from two branches runs as soon as the first one arrives. To wait for both, link them into a **Join** step. With `"mode": "all"` (the default) it waits until every incoming branch has run, or can no longer run because a switch or failure link skipped it; its output is keyed by branch, like `{{steps.join.json.lookup}}`. With `"mode": "any"` it goes ahead on the first branch.
 
 A **Loop** runs its `each` branch once per item. Set `"batchSize"` to hand each pass a list of that many items, and `"concurrency"` (up to 10) to run that many passes side by side. Each pass sees only its own item and steps.

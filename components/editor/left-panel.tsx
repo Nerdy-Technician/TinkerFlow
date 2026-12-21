@@ -1,4 +1,6 @@
 import type { CallableWorkflow } from "./workflow-io";
+import type { TemplateContext } from "@/lib/runner/template";
+import { ExpressionTester } from "./expression-tester";
 import { BuiltinMark } from "./catalog";
 import { Fragment, useState } from "react";
 import type { OperationChoice, TriggerType } from "@/lib/workflows/types";
@@ -24,6 +26,7 @@ export function LeftPanel({
   onTrigger,
   workflows = [],
   onWorkflow,
+  previewScope = {},
 }: {
   operations: OperationChoice[];
   trigger: TriggerType;
@@ -34,6 +37,7 @@ export function LeftPanel({
   onTrigger: (trigger: TriggerType) => void;
   workflows?: CallableWorkflow[];
   onWorkflow?: (workflow: CallableWorkflow) => void;
+  previewScope?: TemplateContext;
 }) {
   const [tab, setTab] = useState<"apps" | "vars">("apps");
   const [query, setQuery] = useState("");
@@ -164,6 +168,7 @@ export function LeftPanel({
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto p-3">
+          <ExpressionTester scope={previewScope} />
           <p className="eyebrow mb-2">Use in any field</p>
           <p className="hint mb-3">Click to copy. Paste into an input, a condition, or a code step.</p>
           <div className="flex flex-wrap gap-1">
