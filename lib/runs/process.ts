@@ -22,7 +22,7 @@ import { resolveRefs } from "../secrets/refs";
 import { credentialUses } from "./credential-uses";
 import { overlayTenantVariables } from "../variables/tenant";
 import { sendGelf } from "./gelf";
-import { sendFailureChannel } from "./notify";
+import { retryPlan } from "./retry";
 import { insertRunsForWorkflow } from "./queue";
 import { errorTargets } from "./error-targets";
 
@@ -34,6 +34,7 @@ export async function claimNextRunId(labels = parseWorkerLabels(process.env.WORK
       SELECT r.id FROM runs r
       JOIN workflows w ON w.id = r.workflow_id
       WHERE r.status = 'queued'
+        AND (r.run_after IS NULL OR r.run_after <= now())
         AND (
           w.max_concurrent = 0
           OR (
@@ -393,15 +394,34 @@ async function afterFailure(runId: string, error: string | null) {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   if (!run || run.source === "error") return;
   const [workflow] = await db.select().from(workflows).where(eq(workflows.id, run.workflowId));
+  const retries = workflow?.retryAttempts ?? 0;
+  const plan = retryPlan({ attempt: run.attempt, retries, baseDelaySeconds: workflow?.retryDelaySeconds ?? 60 });
+  if (plan.retry) {
+    // Another attempt is coming, so error workflows and alerts wait for the last one.
+    await db.insert(runs).values({
+      workflowId: run.workflowId,
+      status: "queued",
+      source: "auto-retry",
+      startedBy: run.startedBy,
+      tenantId: run.tenantId,
+      triggerPayload: run.triggerPayload ?? { body: {} },
+      attempt: run.attempt + 1,
+      runAfter: new Date(Date.now() + plan.delaySeconds * 1000),
+    });
+    return;
+  }
+  if (retries > 0) await db.update(runs).set({ deadLetterAt: new Date() }).where(eq(runs.id, runId));
   const listeners = await db.select().from(workflows).where(eq(workflows.triggerType, "error"));
   const targets = errorTargets(run.workflowId, workflow?.errorWorkflowId ?? null, listeners.map((listener) => listener.id));
   for (const target of targets) {
     await insertRunsForWorkflow(target, { body: { workflowId: run.workflowId, workflowName: workflow?.name ?? "", runId, error, tenantId: run.tenantId } }, "error");
   }
   const settings = await getSettings();
-  const message = `${workflow?.name ?? "A workflow"} failed.\nRun ${runId}\n${error ?? "No error message."}`;
+  const attempts = run.attempt > 1 ? ` after ${run.attempt} attempts` : "";
+  const link = `${resolvePublicUrl(settings.publicUrl)}/workflows/${run.workflowId}/runs/${runId}`;
+  const message = `${workflow?.name ?? "A workflow"} failed${attempts}.\n${error ?? "No error message."}\n${link}`;
   if (settings.failureChannel && settings.failureChannelUrl) {
-    await sendFailureChannel(settings.failureChannel, settings.failureChannelUrl, message).catch((failure: unknown) => console.error("failure channel failed", failure));
+    await postWebhook(settings.failureChannel, settings.failureChannelUrl, { title: "TinkerFlow run failed", text: message }).catch((failure: unknown) => console.error("failure channel failed", failure));
   }
   if (!settings.failureNotifyEmail || !settings.failureNotifyCredentialId) return;
   const [credential] = await db.select().from(credentials).where(eq(credentials.id, settings.failureNotifyCredentialId));

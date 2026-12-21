@@ -12,6 +12,7 @@ const labels: Record<string, { label: string; icon: IconName }> = {
   imap: { label: "Email", icon: "mail" },
   api: { label: "API", icon: "braces" },
   retry: { label: "Retry", icon: "repeat" },
+  "auto-retry": { label: "Auto retry", icon: "repeat" },
 };
 
 // Runs from before sources were recorded have none, so fall back to the workflow's trigger.

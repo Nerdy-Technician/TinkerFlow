@@ -96,6 +96,8 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
           webhookHeader: workflow.webhookHeader,
           errorWorkflowId: workflow.errorWorkflowId ?? "",
           minutesSaved: workflow.minutesSaved,
+          retryAttempts: workflow.retryAttempts,
+          retryDelaySeconds: workflow.retryDelaySeconds,
           steps: steps.map((step) => ({
             stepKey: step.stepKey,
             keyManual: step.keyManual,

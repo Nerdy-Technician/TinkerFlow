@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { tenantFilter, type Scope } from "../auth/scope";
 import { getDb } from "../db/client";
 import { appIconSrc } from "../icons/src";
@@ -184,6 +184,14 @@ export function activitySeries(rows: { day: string; succeeded: number; failed: n
   return series;
 }
 
+// Failed runs that used up their retries and nobody has retried or dismissed yet.
+export const deadLetter = "dead-letter";
+
+export async function countDeadLetter(scope: Scope = { all: true }): Promise<number> {
+  const [row] = await getDb().select({ value: sql<number>`count(*)::int` }).from(runs).where(and(isNotNull(runs.deadLetterAt), tenantFilter(scope, runs.tenantId)));
+  return row?.value ?? 0;
+}
+
 export const runStatuses = ["queued", "running", "waiting", "succeeded", "failed", "cancelled"] as const;
 
 export type RunFilter = { status?: string; workflowId?: string; from?: string; to?: string };
@@ -202,6 +210,7 @@ export async function listRecentRuns(filter: RunFilter, page: number, scope: Sco
   const range = runDateRange(filter.from, filter.to);
   const where = and(
     runStatuses.includes(filter.status as (typeof runStatuses)[number]) ? eq(runs.status, filter.status as string) : undefined,
+    filter.status === deadLetter ? isNotNull(runs.deadLetterAt) : undefined,
     filter.workflowId && /^[0-9a-f-]{36}$/i.test(filter.workflowId) ? eq(runs.workflowId, filter.workflowId) : undefined,
     range.from ? gte(runs.createdAt, range.from) : undefined,
     range.to ? lt(runs.createdAt, range.to) : undefined,
@@ -212,6 +221,8 @@ export async function listRecentRuns(filter: RunFilter, page: number, scope: Sco
       id: runs.id,
       status: runs.status,
       error: runs.error,
+      attempt: runs.attempt,
+      deadLetterAt: runs.deadLetterAt,
       source: runs.source,
       startedBy: runs.startedBy,
       createdAt: runs.createdAt,

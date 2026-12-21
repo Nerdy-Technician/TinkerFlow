@@ -135,6 +135,8 @@ export async function saveWorkflow(draft: WorkflowDraft) {
         webhookHeader: (draft.webhookHeader ?? "").trim().slice(0, 80),
         errorWorkflowId,
         minutesSaved: clampInt(draft.minutesSaved ?? 0, 0, 10080),
+        retryAttempts: clampInt(draft.retryAttempts ?? 0, 0, 5),
+        retryDelaySeconds: clampInt(draft.retryDelaySeconds ?? 60, 5, 3600),
         updatedAt: new Date(),
       })
       .where(eq(workflows.id, draft.id));
@@ -163,6 +165,8 @@ export async function saveWorkflow(draft: WorkflowDraft) {
       webhookHeader: (draft.webhookHeader ?? "").trim().slice(0, 80),
       errorWorkflowId,
       minutesSaved: clampInt(draft.minutesSaved ?? 0, 0, 10080),
+      retryAttempts: clampInt(draft.retryAttempts ?? 0, 0, 5),
+      retryDelaySeconds: clampInt(draft.retryDelaySeconds ?? 60, 5, 3600),
       webhookToken: randomBytes(24).toString("base64url"),
     });
   }
@@ -245,6 +249,8 @@ export async function duplicateWorkflow(workflowId: string) {
       webhookHeader: source.webhookHeader,
       errorWorkflowId: source.errorWorkflowId,
       minutesSaved: source.minutesSaved,
+      retryAttempts: source.retryAttempts,
+      retryDelaySeconds: source.retryDelaySeconds,
       webhookToken: randomBytes(24).toString("base64url"),
     });
     if (steps.length > 0) {
@@ -415,8 +421,20 @@ export async function retryRun(workflowId: string, runId: string) {
     .values({ workflowId, status: "queued", source: "retry", startedBy: actor.email, tenantId: previous.tenantId, triggerPayload: previous.triggerPayload ?? { body: {} } })
     .returning();
   if (!run) throw new Error("Run was not queued");
+  await db.update(runs).set({ deadLetterAt: null }).where(eq(runs.id, runId));
   await recordAudit(actor.email, "run.started", workflowId, { runId: run.id });
   redirect(`/workflows/${workflowId}/runs/${run.id}`);
+}
+
+// Takes a run out of the dead-letter queue without running it again.
+export async function dismissDeadLetter(workflowId: string, runId: string) {
+  const actor = await requireRole("operator");
+  const db = getDb();
+  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  if (!run || run.workflowId !== workflowId || !scopeAllows(await getScope(actor), run.tenantId)) redirect(`/workflows/${workflowId}/runs`);
+  await db.update(runs).set({ deadLetterAt: null }).where(eq(runs.id, runId));
+  await recordAudit(actor.email, "run.dismissed", workflowId, { runId });
+  redirect(`/workflows/${workflowId}/runs/${runId}`);
 }
 
 // Queued and waiting runs stop at once. A running run stops before its next step.

@@ -102,6 +102,8 @@ export type WorkflowDraft = {
   webhookHeader?: string;
   errorWorkflowId?: string;
   minutesSaved?: number;
+  retryAttempts?: number;
+  retryDelaySeconds?: number;
   steps: StepDraft[];
   edges: EdgeDraft[];
 };

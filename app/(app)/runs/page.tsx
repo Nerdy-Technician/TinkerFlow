@@ -8,7 +8,7 @@ import { getDb } from "@/lib/db/client";
 import { workflows } from "@/lib/db/schema";
 import { errorHint, hintHref } from "@/lib/runs/error-hint";
 import { runSource } from "@/lib/runs/sources";
-import { failedSteps, listRecentRuns, runStatuses } from "@/lib/workflows/queries";
+import { countDeadLetter, deadLetter, failedSteps, listRecentRuns, runStatuses } from "@/lib/workflows/queries";
 
 const columns = "md:grid-cols-[minmax(0,1.2fr)_6rem_7rem_7rem_4.5rem_5.5rem_minmax(0,1.3fr)]";
 
@@ -22,6 +22,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const workflowRows = (
     await getDb().select({ id: workflows.id, name: workflows.name, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).orderBy(asc(workflows.name))
   ).filter((workflow) => workflowVisible(scope, workflow));
+  const deadCount = await countDeadLetter(scope);
   const failures = await failedSteps(rows.filter((run) => run.status === "failed").map((run) => run.id));
   const href = (next: Params) => {
     const query = new URLSearchParams();
@@ -44,6 +45,13 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                 </Link>
               ))}
             </nav>
+            <Link
+              href={href({ status: status === deadLetter ? undefined : deadLetter, page: undefined })}
+              className={`btn btn-sm ${status === deadLetter ? "border-bad/40 text-bad" : deadCount > 0 ? "text-bad" : ""}`}
+              title="Failed runs that used up their retries"
+            >
+              Dead letter{deadCount > 0 ? ` (${deadCount})` : ""}
+            </Link>
             <form className="flex flex-wrap items-center gap-2">
               {status ? <input type="hidden" name="status" value={status} /> : null}
               <select name="workflow" defaultValue={workflow ?? ""} aria-label="Workflow" className="field w-auto max-w-56">
@@ -98,7 +106,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                     <Link href={`/workflows/${run.workflowId}/runs/${run.id}`} className="truncate font-medium after:absolute after:inset-0 group-hover:text-ember">
                       {run.workflowName}
                     </Link>
-                    <StatusBadge status={run.status} />
+                    <span className="flex items-center gap-1.5">
+                      <StatusBadge status={run.status} />
+                      {run.attempt > 1 ? <span className="font-mono text-[10.5px] text-muted" title={`Attempt ${run.attempt}`}>#{run.attempt}</span> : null}
+                    </span>
                     <span className="flex min-w-0 items-center gap-1.5 text-xs" title={run.startedBy ? `Started by ${run.startedBy}` : undefined}>
                       <Icon name={source.icon} className="h-3.5 w-3.5 shrink-0 text-muted" />
                       <span className="truncate">{source.label}</span>

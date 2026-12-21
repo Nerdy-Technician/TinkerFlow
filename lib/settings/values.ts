@@ -74,7 +74,7 @@ export function parseSettings(raw: unknown): InstanceSettings {
     aiModel: shortText(value.aiModel, 80),
     failureNotifyEmail: emailOrBlank(value.failureNotifyEmail),
     failureNotifyCredentialId: shortText(value.failureNotifyCredentialId, 80),
-    failureChannel: ["webhook", "ntfy", "gotify", "discord"].includes(String(value.failureChannel)) ? String(value.failureChannel) : "",
+    failureChannel: ["webhook", "ntfy", "gotify", "discord", "slack", "teams", "telegram"].includes(String(value.failureChannel)) ? String(value.failureChannel) : "",
     failureChannelUrl: looseHttp(value.failureChannelUrl),
     gelfUrl: gelfTarget(value.gelfUrl),
     oidcIssuer: httpUrl(value.oidcIssuer, true),

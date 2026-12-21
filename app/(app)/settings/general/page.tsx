@@ -89,6 +89,9 @@ export default async function GeneralSettingsPage({ searchParams }: { searchPara
                 <option value="ntfy">ntfy</option>
                 <option value="gotify">Gotify</option>
                 <option value="discord">Discord</option>
+                <option value="slack">Slack</option>
+                <option value="teams">Microsoft Teams</option>
+                <option value="telegram">Telegram</option>
               </select>
             </div>
             <div className="grid gap-1.5">
@@ -96,7 +99,7 @@ export default async function GeneralSettingsPage({ searchParams }: { searchPara
                 Notification URL
               </label>
               <input id="failure-url" name="failureChannelUrl" defaultValue={settings.failureChannelUrl} placeholder="https://ntfy.sh/tinkerflow" className="field font-mono" />
-              <p className="hint">ntfy topic URL, Discord webhook, Gotify message URL with ?token=, or any JSON webhook.</p>
+              <p className="hint">A Slack, Teams or Discord incoming webhook, an ntfy topic URL, a Gotify message URL with ?token=, a Telegram sendMessage URL with ?chat_id=, or any JSON webhook. Alerts link to the failed run.</p>
             </div>
             <div className="grid gap-1.5 sm:col-span-2">
               <label htmlFor="gelf-url" className="label">

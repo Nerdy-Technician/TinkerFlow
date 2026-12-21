@@ -49,7 +49,11 @@ Pick an **error workflow** in a workflow's Settings to run it whenever that work
 
 ## Runs
 
-The Runs page filters by status, workflow and date range. Operators can cancel a run from its page: a queued or waiting run stops at once, and a running one stops before its next step. Steps that already ran are not undone. Each run shows what started it (manual, schedule, webhook, form, API, retry…), and its steps as succeeded + skipped = total. A failed run gets a hint about the likely cause, with a link to the app or credential to fix.
+The Runs page filters by status, workflow and date range. Operators can cancel a run from its page: a queued or waiting run stops at once, and a running one stops before its next step. Steps that already ran are not undone.
+
+Set **Retry failed runs** in a workflow's Settings to run the whole workflow again when it fails, up to 5 times, waiting twice as long before each attempt. Error workflows and failure alerts wait for the last attempt. A run that still fails goes to the **Dead letter** queue on the Runs page; fix the cause, then run it again or dismiss it.
+
+Failure alerts go to an email address and to one channel: Slack, Microsoft Teams, Discord, Telegram, ntfy, Gotify or any JSON webhook (Settings → General). Each alert links to the failed run. Each run shows what started it (manual, schedule, webhook, form, API, retry…), and its steps as succeeded + skipped = total. A failed run gets a hint about the likely cause, with a link to the app or credential to fix.
 
 ## App credentials
 

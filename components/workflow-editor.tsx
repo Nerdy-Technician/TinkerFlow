@@ -114,6 +114,8 @@ export function WorkflowEditor({
   const [webhookHeader, setWebhookHeader] = useState(workflow.webhookHeader ?? "");
   const [errorWorkflowId, setErrorWorkflowId] = useState(workflow.errorWorkflowId ?? "");
   const [minutesSaved, setMinutesSaved] = useState(String(workflow.minutesSaved ?? 0));
+  const [retryAttempts, setRetryAttempts] = useState(String(workflow.retryAttempts ?? 0));
+  const [retryDelaySeconds, setRetryDelaySeconds] = useState(String(workflow.retryDelaySeconds ?? 60));
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [webhookAdvanced, setWebhookAdvanced] = useState((workflow.webhookResponse ?? "immediate") !== "immediate" || (workflow.webhookVerify ?? "path") !== "path");
   const [compareId, setCompareId] = useState<string | null>(null);
@@ -421,6 +423,8 @@ export function WorkflowEditor({
           webhookHeader,
           errorWorkflowId,
           minutesSaved: Number(minutesSaved) || 0,
+          retryAttempts: Number(retryAttempts) || 0,
+          retryDelaySeconds: Number(retryDelaySeconds) || 60,
           steps,
           edges,
         });
@@ -999,6 +1003,42 @@ export function WorkflowEditor({
                 </label>
                 <input id="minutes-saved" type="number" min={0} max={10080} className="field font-mono" value={minutesSaved} onChange={(event) => setMinutesSaved(event.target.value)} />
                 <p className="hint">How long this takes by hand. Counted for each successful run.</p>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <label htmlFor="retry-attempts" className="label">
+                    Retry failed runs
+                  </label>
+                  <select id="retry-attempts" className="field" value={retryAttempts} onChange={(event) => setRetryAttempts(event.target.value)}>
+                    <option value="0">Never</option>
+                    {[1, 2, 3, 4, 5].map((count) => (
+                      <option key={count} value={count}>
+                        {count} {count === 1 ? "time" : "times"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="retry-delay" className="label">
+                    First retry after
+                  </label>
+                  <select id="retry-delay" className="field" value={retryDelaySeconds} onChange={(event) => setRetryDelaySeconds(event.target.value)} disabled={retryAttempts === "0"}>
+                    {[
+                      [30, "30 seconds"],
+                      [60, "1 minute"],
+                      [300, "5 minutes"],
+                      [900, "15 minutes"],
+                      [3600, "1 hour"],
+                    ].map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="hint col-span-2">
+                  Runs the whole workflow again, waiting twice as long each time. Error workflows and alerts wait for the last attempt, and a run that still fails goes to the dead-letter queue on the Runs page.
+                </p>
               </div>
               <AdvancedToggle
                 open={showAdvanced}

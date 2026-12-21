@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ConfirmButton } from "@/components/confirm-button";
 import { RunWatcher } from "@/components/run-watcher";
 import { Icon, PageBody, PageHeader, StatusBadge, formatDuration } from "@/components/ui";
-import { cancelRun, retryFromStep, retryRun } from "@/lib/actions/workflows";
+import { cancelRun, dismissDeadLetter, retryFromStep, retryRun } from "@/lib/actions/workflows";
 import { hasRole } from "@/lib/auth/roles";
 import { getScope, scopeAllows } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
@@ -91,6 +91,21 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           </div>
         </dl>
 
+        {run.deadLetterAt ? (
+          <div className="notice notice-bad flex flex-wrap items-center justify-between gap-2">
+            <span>
+              In the dead-letter queue: this run still failed after {run.attempt} {run.attempt === 1 ? "attempt" : "attempts"}. Fix the cause, then run it again or dismiss it.
+            </span>
+            {hasRole(user.role, "operator") ? (
+              <form action={dismissDeadLetter.bind(null, id, run.id)}>
+                <button type="submit" className="btn btn-sm">
+                  Dismiss
+                </button>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
+        {run.attempt > 1 && !run.deadLetterAt ? <p className="hint">Attempt {run.attempt}, started automatically after an earlier attempt failed.</p> : null}
         {run.error ? <p className="notice notice-bad font-mono text-xs">{run.error}</p> : null}
         {steps.length === 0 && run.status !== "failed" ? (
           <p className="notice border-line bg-surface text-muted">
