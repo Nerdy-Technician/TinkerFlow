@@ -74,7 +74,10 @@ async function completeOpenAi(input: AiRequest): Promise<AiAnswer> {
       ...(input.schema ? { response_format: { type: "json_schema", json_schema: { name: "output", schema: input.schema, strict: true } } } : {}),
     }),
     signal: AbortSignal.timeout(120_000),
+    // A redirect must not carry the Authorization header to another host.
+    redirect: "manual",
   });
+  if (response.status >= 300 && response.status < 400) throw new Error("The model endpoint tried to redirect. Use its final address.");
   const body = (await response.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; model?: string; error?: { message?: string } };
   if (!response.ok) throw new Error(body.error?.message ?? `The model endpoint answered HTTP ${response.status}.`);
   return { text: body.choices?.[0]?.message?.content ?? "", model: body.model ?? input.model };

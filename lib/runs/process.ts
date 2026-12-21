@@ -304,7 +304,9 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
       if (prompt.provider === "openai") {
         const base = prompt.baseUrl || "https://api.openai.com/v1";
         await assertRequestAllowed({ requestUrl: base, baseUrl: new URL(base).origin, allowPrivateNetwork: allowPrivateNetwork === true });
-        return completeAi({ ...prompt, apiKey: prompt.apiKey || process.env.OPENAI_API_KEY || "" });
+        // The worker's own key only ever goes to OpenAI; any other endpoint needs the step's credential.
+        const openAiItself = new URL(base).origin === "https://api.openai.com";
+        return completeAi({ ...prompt, apiKey: prompt.apiKey || (openAiItself ? process.env.OPENAI_API_KEY || "" : "") });
       }
       return completeAi({ ...prompt, apiKey: prompt.apiKey || process.env.ANTHROPIC_API_KEY || "", model: prompt.model || settings.aiModel || process.env.AI_MODEL || DEFAULT_AI_MODEL });
     },
