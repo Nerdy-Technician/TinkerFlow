@@ -310,6 +310,7 @@ export const approvals = pgTable("approvals", {
   status: text("status").notNull().default("pending"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decidedBy: text("decided_by").notNull().default(""),
 });
 
 export const rateLimits = pgTable("rate_limits", {

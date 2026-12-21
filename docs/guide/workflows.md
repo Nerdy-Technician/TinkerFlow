@@ -73,6 +73,10 @@ Call it from another workflow with a **Sub-workflow** step: pick the workflow an
 Pick an **error workflow** in a workflow's Settings to run it whenever that workflow fails. It gets `{{trigger.body}}` with `workflowId`, `workflowName`, `runId`, `tenantId` and `error`. A workflow whose trigger is "when a workflow fails" runs for every failure, alongside any chosen one; each runs once per failure. A failure inside an error workflow does not start another.
 :::
 
+## Tasks
+
+The **Tasks** page lists every approval waiting on a person that you're allowed to see, with a count in the sidebar. Those whose approval step names your address under `to` show first, as **Assigned to me**. Approve or reject inline (it works on a phone), see what started the run, or open it. Decisions follow the same rules as the emailed link, including that the person who started a run can't approve it when approvals need sign-in, and **Recently decided** shows who decided what.
+
 ## Runs
 
 The Runs page filters by status, workflow and date range. Operators can cancel a run from its page: a queued or waiting run stops at once, and a running one stops before its next step. Steps that already ran are not undone.
