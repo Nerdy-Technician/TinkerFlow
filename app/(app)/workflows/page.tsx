@@ -48,6 +48,9 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
             <Link href="/workflows/bundles" className="btn">
               Bundles
             </Link>
+            <Link href="/workflows/draft" className="btn">
+              Draft with AI
+            </Link>
             {newButton}
           </>
         }

@@ -19,7 +19,7 @@ import { linearEdges } from "@/lib/workflows/graph";
 import { formDirectory } from "@/lib/forms/directory";
 import { stepKinds, type EdgeOutcome, type FormField, type FormOptions, type StepKind, type TriggerType } from "@/lib/workflows/types";
 
-export default async function WorkflowPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function WorkflowPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ drafted?: string; notes?: string }> }) {
   const user = await currentUser();
   const { id } = await params;
   const found = await getWorkflow(id);
@@ -56,8 +56,16 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
         )
       : null;
 
+  const { drafted, notes } = await searchParams;
+
   return (
-    <div className="h-full min-h-0">
+    <div className="flex h-full min-h-0 flex-col">
+      {drafted ? (
+        <p className="notice notice-warn shrink-0 rounded-none border-x-0 border-t-0 text-xs">
+          Drafted with AI and not published. Check each step before running it.{notes ? ` ${notes.slice(0, 600)}` : ""}
+        </p>
+      ) : null}
+      <div className="min-h-0 flex-1">
       <WorkflowEditor
         operations={operations}
         webhookUrl={`${origin}/api/webhooks/${workflow.webhookToken}`}
@@ -153,6 +161,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
               : linearEdges(steps.map((step) => step.stepKey)),
         }}
       />
+      </div>
     </div>
   );
 }
