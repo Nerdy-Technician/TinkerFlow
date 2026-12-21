@@ -1,4 +1,5 @@
 import type { AiAnswer, AiRequest } from "./ai";
+import type { AgentResult, ProposedCall } from "./agent";
 import { needsRefresh, parseTokenResponse, type OAuthTokens } from "../oauth/code";
 import { redactText, redactValue } from "./redact";
 import { branchNodes, orderNodes, runJavaScript, runPython, transformStep } from "./builtin";
@@ -124,6 +125,10 @@ type RunOptions = {
   startAt?: string;
   done?: string[];
   decisions?: Record<string, "approved" | "rejected">;
+  // Agent steps: think with read-only actions, propose changes, run the approved ones.
+  runAgent?: (request: { stepKey: string; config: Record<string, unknown>; goal: string; system: string }) => Promise<AgentResult>;
+  runProposals?: (calls: ProposedCall[]) => Promise<{ label: string; ok: boolean; result: unknown }[]>;
+  proposals?: Record<string, ProposedCall[]>;
   // Checked before each step, including each pass of a loop. A step already running finishes first.
   cancelled?: () => boolean | Promise<boolean>;
 };
@@ -350,6 +355,49 @@ async function runStep(
   };
 
   const kind = step.kind ?? "action";
+  if (kind === "agent") {
+    const request = { method: "AGENT", url: "agent", headers: {} };
+    const decision = options.decisions?.[step.key];
+    try {
+      if (decision === "rejected") {
+        return timed({ key: step.key, status: "failed", request, responseStatus: null, responseBody: null, json: { approved: false }, error: "The proposed changes were rejected." });
+      }
+      if (decision === "approved") {
+        if (!options.runProposals) throw new Error("Approved changes can't run here.");
+        const results = await options.runProposals(options.proposals?.[step.key] ?? []);
+        const failed = results.filter((result) => !result.ok);
+        return timed({
+          key: step.key,
+          status: failed.length > 0 ? "failed" : "succeeded",
+          request,
+          responseStatus: null,
+          responseBody: null,
+          json: { approved: true, results },
+          error: failed.length > 0 ? `${failed.length} of ${results.length} approved changes failed: ${failed.map((result) => result.label).join(", ")}` : null,
+        });
+      }
+      if (!options.runAgent) throw new Error("The agent step isn't available in this run.");
+      const config = step.config ?? {};
+      const outcome = await options.runAgent({
+        stepKey: step.key,
+        config,
+        goal: String(renderTemplate(config.goal ?? "", context) ?? ""),
+        system: config.system ? String(renderTemplate(config.system, context) ?? "") : "",
+      });
+      // Nothing to change: done. Otherwise wait for a person to approve the proposals.
+      return timed({
+        key: step.key,
+        status: outcome.proposed.length > 0 ? "waiting" : "succeeded",
+        request,
+        responseStatus: null,
+        responseBody: null,
+        json: { summary: outcome.summary, proposed: outcome.proposed, calls: outcome.calls, waiting: outcome.proposed.length > 0 },
+        error: null,
+      });
+    } catch (error) {
+      return timed({ key: step.key, status: "failed", request, responseStatus: null, responseBody: null, json: null, error: error instanceof Error ? error.message : "The agent failed." });
+    }
+  }
   if (kind === "approval") {
     const decision = options.decisions?.[step.key];
     if (!decision) {

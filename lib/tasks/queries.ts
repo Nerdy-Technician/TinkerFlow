@@ -11,6 +11,7 @@ export async function pendingTasks(scope: Scope) {
       id: approvals.id,
       stepKey: approvals.stepKey,
       createdAt: approvals.createdAt,
+      payload: approvals.payload,
       runId: runs.id,
       startedBy: runs.startedBy,
       triggerPayload: runs.triggerPayload,

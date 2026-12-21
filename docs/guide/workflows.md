@@ -59,6 +59,12 @@ An **AI** step sends a prompt to a model and returns its answer. Its settings ta
 Set `"provider": "openai"` with a `baseUrl` to call an OpenAI-compatible endpoint instead, such as LocalAI, Ollama or OpenAI itself (add `"allowPrivateNetwork": true` for one on your LAN). The key comes from the step's AI credential, or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` on the worker. If the model declines a request the step fails and says so.
 :::
 
+## Agent steps
+
+::: v-pre
+An **Agent** step gives Claude a `goal` and a set of your installed actions as tools: list them in `tools` as `"App name/operationId"`, or name whole apps in `apps` to give it every labelled action of those apps (up to 40). The agent runs read actions (GET) straight away to look things up. Actions that change something never run on the agent's say-so: they're collected as proposals, and the step waits for approval, emailing `to` if set and showing in **Tasks** with each proposed call, its inputs and the agent's reason. Approving runs exactly those calls, in order, with no further model calls; rejecting runs none and fails the step, so a failure link can handle it. The step's output has the agent's `summary`, the reads it made and, after approval, each call's result. It uses the step's AI credential or `ANTHROPIC_API_KEY`, and the instance's AI model unless the step names one; `maxTurns` (default 8) caps how long it works.
+:::
+
 ## Inputs and outputs
 
 ::: v-pre

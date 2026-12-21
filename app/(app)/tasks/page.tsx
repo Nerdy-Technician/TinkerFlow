@@ -4,6 +4,7 @@ import { decideTask } from "@/lib/actions/approvals";
 import { getScope } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
 import { assignedTo, mayDecideTask, pendingTasks, recentDecisions } from "@/lib/tasks/queries";
+import type { ProposedCall } from "@/lib/runner/agent";
 
 export default async function TasksPage({ searchParams }: { searchParams: Promise<{ show?: string; notice?: string; error?: string }> }) {
   const user = await currentUser();
@@ -53,6 +54,24 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
                         {assignedTo(task.config, user.email) ? <Pill tone="ember">assigned to you</Pill> : null}
                       </div>
                     </div>
+                    {Array.isArray(task.payload) && task.payload.length > 0 ? (
+                      <div className="border-b border-line px-4 py-3">
+                        <p className="label mb-2">The agent wants to make {task.payload.length === 1 ? "this change" : `these ${task.payload.length} changes`}</p>
+                        <ol className="grid gap-2">
+                          {(task.payload as ProposedCall[]).map((call, index) => (
+                            <li key={index} className="rounded-md border border-line bg-sunken/50 p-2 text-[13px]">
+                              <p className="font-medium">{call.label}</p>
+                              <p className="font-mono text-[11px] text-muted">
+                                {call.method} {call.path}
+                              </p>
+                              {call.reason ? <p className="mt-1 text-xs">{call.reason}</p> : null}
+                              <pre className="code mt-1.5 max-h-40 !p-2 !text-[11px]">{JSON.stringify(call.input, null, 2)}</pre>
+                            </li>
+                          ))}
+                        </ol>
+                        <p className="hint mt-2">Approving runs exactly these calls, in this order. Rejecting runs none of them.</p>
+                      </div>
+                    ) : null}
                     {preview && preview !== "{}" ? (
                       <details className="border-b border-line px-4 py-2">
                         <summary className="cursor-pointer text-xs text-muted">What started it</summary>

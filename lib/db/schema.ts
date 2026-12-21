@@ -359,6 +359,7 @@ export const approvals = pgTable("approvals", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
   decidedBy: text("decided_by").notNull().default(""),
+  payload: jsonb("payload"),
 });
 
 export const rateLimits = pgTable("rate_limits", {
