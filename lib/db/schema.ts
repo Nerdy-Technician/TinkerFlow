@@ -200,6 +200,7 @@ export const runs = pgTable("runs", {
   tenantId: uuid("tenant_id"),
   startStep: text("start_step"),
   seed: jsonb("seed"),
+  minutesSaved: integer("minutes_saved").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),

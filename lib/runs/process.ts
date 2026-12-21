@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { openSecret, sealSecret, toRunAuth, withTokens, type AuthConfig } from "../credentials/store";
 import { getDb, getSql } from "../db/client";
 import { approvals, credentials, integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflows } from "../db/schema";
@@ -334,7 +334,12 @@ async function finish(
   }
   await db
     .update(runs)
-    .set({ status, error, finishedAt: new Date() })
+    .set({
+      status,
+      error,
+      finishedAt: new Date(),
+      minutesSaved: status === "succeeded" ? sql`(select ${workflows.minutesSaved} from ${workflows} where ${workflows.id} = ${runs.workflowId})` : 0,
+    })
     .where(eq(runs.id, runId));
   const settings = await getSettings();
   if (settings.gelfUrl) {

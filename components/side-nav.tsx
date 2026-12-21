@@ -8,6 +8,7 @@ const groups: { label: string; links: { href: string; label: string; icon: IconN
   {
     label: "Build",
     links: [
+      { href: "/dashboard", label: "Dashboard", icon: "chart" },
       { href: "/workflows", label: "Workflows", icon: "flow" },
       { href: "/runs", label: "Runs", icon: "history" },
       { href: "/data", label: "Data store", icon: "database" },

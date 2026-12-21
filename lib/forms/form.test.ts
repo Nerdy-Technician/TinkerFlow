@@ -29,9 +29,9 @@ describe("form access", () => {
     expect(safeFormNext("/f/abc?client=ada")).toBe("/f/abc?client=ada");
     expect(safeFormNext("/p/abc")).toBe("/p/abc");
     expect(safeFormNext("/a/tok")).toBe("/a/tok");
-    expect(safeFormNext("/a/../settings")).toBe("/workflows");
-    expect(safeFormNext("https://evil.example/f/abc")).toBe("/workflows");
-    expect(safeFormNext("/workflows")).toBe("/workflows");
+    expect(safeFormNext("/a/../settings")).toBe("/dashboard");
+    expect(safeFormNext("https://evil.example/f/abc")).toBe("/dashboard");
+    expect(safeFormNext("/workflows")).toBe("/dashboard");
   });
 
   it("warns when the public link is local", () => {

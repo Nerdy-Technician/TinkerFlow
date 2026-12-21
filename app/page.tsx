@@ -4,6 +4,6 @@ import { hasAnyUser } from "@/lib/auth/first-run-db";
 
 export default async function Home() {
   const session = await auth();
-  if (session?.user) redirect("/workflows");
+  if (session?.user) redirect("/dashboard");
   redirect((await hasAnyUser()) ? "/login" : "/first-run");
 }

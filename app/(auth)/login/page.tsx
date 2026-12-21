@@ -98,7 +98,7 @@ export default async function LoginPage({
           className="mt-3"
           action={async () => {
             "use server";
-            await signIn("oidc", { redirectTo: "/workflows" });
+            await signIn("oidc", { redirectTo: "/dashboard" });
           }}
         >
           <div className="my-4 flex items-center gap-3 text-[11px] text-muted">
