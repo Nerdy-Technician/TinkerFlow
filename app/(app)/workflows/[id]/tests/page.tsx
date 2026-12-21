@@ -1,11 +1,11 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ConfirmButton } from "@/components/confirm-button";
 import { EmptyState, Notices, PageBody, PageHeader, Pill, TimeAgo } from "@/components/ui";
 import { deleteTest, renameTest, runWorkflowTests } from "@/lib/actions/tests";
 import { hasRole } from "@/lib/auth/roles";
-import { getScope, workflowVisible } from "@/lib/auth/scope";
+import { getScope, tenantFilter, workflowVisible } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { workflowTests, workflows } from "@/lib/db/schema";
@@ -19,8 +19,14 @@ export default async function TestsPage({ params, searchParams }: { params: Prom
   const { notice, error } = await searchParams;
   const db = getDb();
   const [workflow] = await db.select().from(workflows).where(eq(workflows.id, id));
-  if (!workflow || !workflowVisible(await getScope(user), workflow)) notFound();
-  const tests = await db.select().from(workflowTests).where(eq(workflowTests.workflowId, id)).orderBy(desc(workflowTests.createdAt));
+  const scope = await getScope(user);
+  if (!workflow || !workflowVisible(scope, workflow)) notFound();
+  // A test holds one run's data, so tenant-limited staff only see tests saved from their tenants' runs.
+  const tests = await db
+    .select()
+    .from(workflowTests)
+    .where(and(eq(workflowTests.workflowId, id), tenantFilter(scope, workflowTests.tenantId)))
+    .orderBy(desc(workflowTests.createdAt));
   const canRun = hasRole(user.role, "operator");
   const canEdit = hasRole(user.role, "editor");
 

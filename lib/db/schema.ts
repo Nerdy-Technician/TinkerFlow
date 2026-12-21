@@ -193,6 +193,8 @@ export const workflowTests = pgTable("workflow_tests", {
   triggerPayload: jsonb("trigger_payload").notNull().default({}),
   // Every step's output in the saved run; steps that reach outside replay from these.
   recorded: jsonb("recorded").notNull().default({}),
+  // The tenant whose run this came from; its outputs may hold that customer's data.
+  tenantId: uuid("tenant_id"),
   expectedStatus: text("expected_status").notNull().default("succeeded"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),

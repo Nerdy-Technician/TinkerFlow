@@ -3,7 +3,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
-import { getScope, scopeAllows, workflowVisible } from "../auth/scope";
+import { getScope, scopeAllows, tenantFilter, workflowVisible } from "../auth/scope";
 import { requireRole } from "../auth/session";
 import { getDb } from "../db/client";
 import { runSteps, runs, workflowTests, workflows } from "../db/schema";
@@ -28,7 +28,7 @@ export async function saveRunAsTest(workflowId: string, runId: string) {
   for (const step of steps) if (step.status === "succeeded") recorded[step.stepKey] = step.output ?? null;
   const [test] = await db
     .insert(workflowTests)
-    .values({ workflowId, name: `Run ${runId.slice(0, 8)}, ${run.createdAt.toISOString().slice(0, 10)}`, triggerPayload: run.triggerPayload ?? {}, recorded, expectedStatus: run.status })
+    .values({ workflowId, tenantId: run.tenantId, name: `Run ${runId.slice(0, 8)}, ${run.createdAt.toISOString().slice(0, 10)}`, triggerPayload: run.triggerPayload ?? {}, recorded, expectedStatus: run.status })
     .returning();
   await recordAudit(actor.email, "test.created", workflowId, { testId: test?.id, runId });
   redirect(`/workflows/${workflowId}/tests?notice=${encodeURIComponent("Saved as a test. Run it after you change the workflow.")}`);
@@ -38,7 +38,7 @@ export async function runWorkflowTests(workflowId: string, testId?: string) {
   const actor = await requireRole("operator");
   await visibleWorkflow(workflowId, actor);
   const db = getDb();
-  const tests = await db.select().from(workflowTests).where(eq(workflowTests.workflowId, workflowId));
+  const tests = await db.select().from(workflowTests).where(and(eq(workflowTests.workflowId, workflowId), tenantFilter(await getScope(actor), workflowTests.tenantId)));
   const chosen = testId ? tests.filter((test) => test.id === testId) : tests;
   let passed = 0;
   for (const test of chosen) {
@@ -58,13 +58,13 @@ export async function renameTest(workflowId: string, testId: string, formData: F
   const actor = await requireRole("editor");
   await visibleWorkflow(workflowId, actor);
   const name = String(formData.get("name") ?? "").trim().slice(0, 120);
-  if (name) await getDb().update(workflowTests).set({ name }).where(and(eq(workflowTests.id, testId), eq(workflowTests.workflowId, workflowId)));
+  if (name) await getDb().update(workflowTests).set({ name }).where(and(eq(workflowTests.id, testId), eq(workflowTests.workflowId, workflowId), tenantFilter(await getScope(actor), workflowTests.tenantId)));
   redirect(`/workflows/${workflowId}/tests`);
 }
 
 export async function deleteTest(workflowId: string, testId: string) {
   const actor = await requireRole("editor");
   await visibleWorkflow(workflowId, actor);
-  await getDb().delete(workflowTests).where(and(eq(workflowTests.id, testId), eq(workflowTests.workflowId, workflowId)));
+  await getDb().delete(workflowTests).where(and(eq(workflowTests.id, testId), eq(workflowTests.workflowId, workflowId), tenantFilter(await getScope(actor), workflowTests.tenantId)));
   redirect(`/workflows/${workflowId}/tests?notice=Test deleted`);
 }

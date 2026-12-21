@@ -12,3 +12,6 @@ CREATE TABLE IF NOT EXISTS workflow_tests (
   last_result jsonb
 );
 CREATE INDEX IF NOT EXISTS workflow_tests_workflow_idx ON workflow_tests (workflow_id)
+;
+-- The tenant whose run a test was saved from, so tenant-limited staff only see their own.
+ALTER TABLE workflow_tests ADD COLUMN IF NOT EXISTS tenant_id uuid
