@@ -1,13 +1,13 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
 import { getScope, scopeAllows, workflowVisible as visibleInScope } from "../auth/scope";
 import { ForbiddenError, requireRole } from "../auth/session";
 import { getDb } from "../db/client";
-import { integrations, operations, runSteps, runs, tenantMembers, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
+import { approvals, integrations, operations, runSteps, runs, tenantMembers, workflowEdges, workflowSteps, workflowVersions, workflows } from "../db/schema";
 import { workflowVisible } from "../runs/pools";
 import type { Role } from "../auth/roles";
 import { insertRunsForWorkflow } from "../runs/queue";
@@ -417,6 +417,29 @@ export async function retryRun(workflowId: string, runId: string) {
   if (!run) throw new Error("Run was not queued");
   await recordAudit(actor.email, "run.started", workflowId, { runId: run.id });
   redirect(`/workflows/${workflowId}/runs/${run.id}`);
+}
+
+// Queued and waiting runs stop at once. A running run stops before its next step.
+export async function cancelRun(workflowId: string, runId: string) {
+  const actor = await requireRole("operator");
+  const db = getDb();
+  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  if (!run || run.workflowId !== workflowId || !scopeAllows(await getScope(actor), run.tenantId)) redirect(`/workflows/${workflowId}/runs`);
+  const stopped = await db
+    .update(runs)
+    .set({ status: "cancelled", cancelledBy: actor.email, cancelRequestedAt: new Date(), finishedAt: new Date(), error: `Cancelled by ${actor.email}` })
+    .where(and(eq(runs.id, runId), inArray(runs.status, ["queued", "waiting"])))
+    .returning({ id: runs.id });
+  if (stopped.length > 0) {
+    await db.update(approvals).set({ status: "cancelled", decidedAt: new Date() }).where(and(eq(approvals.runId, runId), eq(approvals.status, "pending")));
+  } else {
+    await db
+      .update(runs)
+      .set({ cancelledBy: actor.email, cancelRequestedAt: new Date() })
+      .where(and(eq(runs.id, runId), eq(runs.status, "running")));
+  }
+  await recordAudit(actor.email, "run.cancelled", workflowId, { runId });
+  redirect(`/workflows/${workflowId}/runs/${runId}`);
 }
 
 export async function retryFromStep(workflowId: string, runId: string, stepKey: string) {

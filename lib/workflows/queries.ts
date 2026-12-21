@@ -184,7 +184,7 @@ export function activitySeries(rows: { day: string; succeeded: number; failed: n
   return series;
 }
 
-export const runStatuses = ["queued", "running", "succeeded", "failed"] as const;
+export const runStatuses = ["queued", "running", "waiting", "succeeded", "failed", "cancelled"] as const;
 
 export type RunFilter = { status?: string; workflowId?: string; from?: string; to?: string };
 

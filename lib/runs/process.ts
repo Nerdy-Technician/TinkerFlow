@@ -179,6 +179,7 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
     for (const use of uses) await recordAudit("worker", "credential.used", use.credentialId, { runId, stepKey: use.stepKey });
   }
   return executeRun({
+    cancelled: runId ? () => cancelRequested(runId) : undefined,
     trigger,
     vars,
     secretValues,
@@ -294,9 +295,14 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
   });
 }
 
+async function cancelRequested(runId: string): Promise<boolean> {
+  const [row] = await getDb().select({ at: runs.cancelRequestedAt }).from(runs).where(eq(runs.id, runId));
+  return row?.at != null;
+}
+
 async function finish(
   runId: string,
-  status: "succeeded" | "failed" | "waiting",
+  status: RunResult["status"],
   error: string | null,
   steps: {
     key: string;
@@ -331,6 +337,10 @@ async function finish(
     await db.update(runs).set({ status: "waiting", error: null, finishedAt: null }).where(eq(runs.id, runId));
     await ensureApproval(runId, waitKey).catch((failure: unknown) => console.error("approval failed", failure));
     return;
+  }
+  if (status === "cancelled") {
+    const [row] = await db.select({ by: runs.cancelledBy }).from(runs).where(eq(runs.id, runId));
+    error = row?.by ? `Cancelled by ${row.by}` : error;
   }
   await db
     .update(runs)

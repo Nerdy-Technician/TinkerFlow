@@ -103,6 +103,8 @@ const statusStyles: Record<string, { dot: string; text: string }> = {
   running: { dot: "bg-warn pulse-dot", text: "text-warn" },
   queued: { dot: "bg-muted", text: "text-muted" },
   skipped: { dot: "bg-line-strong", text: "text-muted" },
+  waiting: { dot: "bg-warn", text: "text-warn" },
+  cancelled: { dot: "bg-line-strong", text: "text-muted" },
 };
 
 export function StatusBadge({ status, className = "" }: { status: string; className?: string }) {

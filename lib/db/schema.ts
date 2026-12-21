@@ -201,6 +201,8 @@ export const runs = pgTable("runs", {
   startStep: text("start_step"),
   seed: jsonb("seed"),
   minutesSaved: integer("minutes_saved").notNull().default(0),
+  cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+  cancelledBy: text("cancelled_by").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),

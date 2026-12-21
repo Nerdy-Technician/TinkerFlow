@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ConfirmButton } from "@/components/confirm-button";
 import { RunWatcher } from "@/components/run-watcher";
 import { Icon, PageBody, PageHeader, StatusBadge, formatDuration } from "@/components/ui";
-import { retryFromStep, retryRun } from "@/lib/actions/workflows";
+import { cancelRun, retryFromStep, retryRun } from "@/lib/actions/workflows";
 import { hasRole } from "@/lib/auth/roles";
 import { getScope, scopeAllows } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
@@ -16,7 +17,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const { run, steps } = found;
   const total = run.startedAt && run.finishedAt ? run.finishedAt.getTime() - run.startedAt.getTime() : null;
   const stepTotal = Math.max(1, steps.reduce((sum, step) => sum + (step.durationMs ?? 0), 0));
-  const finished = run.status === "succeeded" || run.status === "failed";
+  const finished = run.status === "succeeded" || run.status === "failed" || run.status === "cancelled";
+  const active = run.status === "queued" || run.status === "running" || run.status === "waiting";
+  const stopping = run.status === "running" && run.cancelRequestedAt != null;
   const starts = steps.map((_, index) => steps.slice(0, index).reduce((sum, step) => sum + (step.durationMs ?? 0), 0));
 
   return (
@@ -35,6 +38,19 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <Link href={`/workflows/${id}`} className="btn">
               Open workflow
             </Link>
+            {active && hasRole(user.role, "operator") ? (
+              stopping ? (
+                <button type="button" className="btn" disabled>
+                  Stopping after this step…
+                </button>
+              ) : (
+                <form action={cancelRun.bind(null, id, run.id)}>
+                  <ConfirmButton message="Cancel this run? Steps that already ran are not undone." className="btn btn-danger">
+                    Cancel run
+                  </ConfirmButton>
+                </form>
+              )
+            ) : null}
             {finished && hasRole(user.role, "operator") && steps.some((step) => step.status === "failed") ? (
               <form action={retryFromStep.bind(null, id, run.id, steps.find((step) => step.status === "failed")?.stepKey ?? "")}>
                 <button type="submit" className="btn">

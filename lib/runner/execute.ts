@@ -84,7 +84,7 @@ export type RunEdge = {
 };
 
 export type RunResult = {
-  status: "succeeded" | "failed" | "waiting";
+  status: "succeeded" | "failed" | "waiting" | "cancelled";
   steps: StepResult[];
   error: string | null;
   waitKey?: string;
@@ -122,7 +122,11 @@ type RunOptions = {
   startAt?: string;
   done?: string[];
   decisions?: Record<string, "approved" | "rejected">;
+  // Checked before each step, including each pass of a loop. A step already running finishes first.
+  cancelled?: () => boolean | Promise<boolean>;
 };
+
+const CANCELLED = "Cancelled before the next step";
 
 // What a run returns is what gets stored, so every step's output, body and
 // error is redacted here. Steps inside the run still see the real values.
@@ -152,10 +156,12 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
   const context: TemplateContext = { trigger: options.trigger, steps: { ...(options.seed ?? {}) }, vars: options.vars ?? {} };
   const steps: StepResult[] = [];
   const run = (step: RunStep) => attemptStep(step, context, tokens, options);
+  const stopRequested = async () => (options.cancelled ? Boolean(await options.cancelled()) : false);
 
   if (!options.edges || options.edges.length === 0) {
     const start = options.startAt ? Math.max(0, options.steps.findIndex((step) => step.key === options.startAt)) : 0;
     for (const step of options.steps.slice(start)) {
+      if (await stopRequested()) return { status: "cancelled", steps, error: CANCELLED };
       const result = await run(step);
       steps.push(result);
       if (result.status === "waiting") return { status: "waiting", steps, error: null, waitKey: step.key };
@@ -165,6 +171,7 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
   }
 
   const byKey = new Map(options.steps.map((step) => [step.key, step]));
+  const CANCEL = Symbol("cancel");
   const done = new Set<string>();
   const queue: string[] = [];
   const follow = (from: string, outcome: "succeeded" | "failed" | "trigger", result?: StepResult) => {
@@ -203,6 +210,10 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
       const body = orderNodes(branchNodes(options.edges ?? [], key, "each"), options.edges ?? []);
       const collected: unknown[] = [];
       for (const item of items) {
+        if (await stopRequested()) {
+          context.item = undefined;
+          return CANCEL;
+        }
         context.item = item;
         let last: unknown = item;
         for (const bodyKey of body) {
@@ -232,8 +243,10 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
     follow("trigger", "trigger");
   }
   while (queue.length > 0) {
+    if (await stopRequested()) return { status: "cancelled", steps, error: CANCELLED };
     const key = queue.shift()!;
     const result = await runOne(key);
+    if (result === CANCEL) return { status: "cancelled", steps, error: CANCELLED };
     if (!result) continue;
     if (result.status === "waiting") return { status: "waiting", steps, error: null, waitKey: key };
     const handled = follow(key, result.status, result);
