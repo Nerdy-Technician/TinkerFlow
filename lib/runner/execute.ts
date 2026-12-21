@@ -173,6 +173,17 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
   const byKey = new Map(options.steps.map((step) => [step.key, step]));
   const CANCEL = Symbol("cancel");
   const done = new Set<string>();
+  // Join steps set to wait for every branch sit here until all their sources have run.
+  const joins = new Set<string>();
+  const releaseJoins = (force: boolean) => {
+    for (const join of joins) {
+      const sources = incomingSources(options.edges ?? [], join);
+      if (!force && !sources.every((source) => source === "trigger" || done.has(source))) continue;
+      joins.delete(join);
+      queue.push(join);
+      if (force) return;
+    }
+  };
   const queue: string[] = [];
   const follow = (from: string, outcome: "succeeded" | "failed" | "trigger", result?: StepResult) => {
     let handled = false;
@@ -191,7 +202,9 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
         outcome === "trigger" || edge.on === "always" || (edge.on === "success") === (outcome === "succeeded");
       if (!matches) continue;
       if (outcome === "failed") handled = true;
-      if (evaluateCondition(edge.condition, context) && !done.has(edge.to) && !queue.includes(edge.to)) queue.push(edge.to);
+      if (!evaluateCondition(edge.condition, context) || done.has(edge.to) || queue.includes(edge.to)) continue;
+      if (waitsForAll(byKey.get(edge.to))) joins.add(edge.to);
+      else queue.push(edge.to);
     }
     return handled;
   };
@@ -208,28 +221,44 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
     if ((step.kind ?? "action") === "loop" && result.status === "succeeded") {
       const items = Array.isArray(result.json) ? result.json : [];
       const body = orderNodes(branchNodes(options.edges ?? [], key, "each"), options.edges ?? []);
-      const collected: unknown[] = [];
-      for (const item of items) {
-        if (await stopRequested()) {
-          context.item = undefined;
-          return CANCEL;
-        }
-        context.item = item;
-        let last: unknown = item;
-        for (const bodyKey of body) {
-          const bodyStep = byKey.get(bodyKey);
-          if (!bodyStep) continue;
-          const bodyResult = await run(bodyStep);
-          steps.push(bodyResult);
-          last = bodyResult.json;
-          if (bodyResult.status === "failed") {
-            context.item = undefined;
-            return bodyResult;
+      const { batchSize, concurrency } = loopSettings(step.config);
+      const passes = batchSize > 1 ? chunk(items, batchSize) : items;
+      const collected: unknown[] = new Array(passes.length);
+      let failure: StepResult | null = null;
+      let cancelled = false;
+      let next = 0;
+      let lastPass: TemplateContext | null = null;
+      // Each pass gets its own copy of the context, so passes running side by side don't see each other's steps.
+      const worker = async () => {
+        while (next < passes.length && !failure && !cancelled) {
+          const index = next++;
+          if (await stopRequested()) {
+            cancelled = true;
+            return;
           }
+          const pass: TemplateContext = { ...context, steps: { ...context.steps }, item: passes[index] };
+          let last: unknown = passes[index];
+          for (const bodyKey of body) {
+            const bodyStep = byKey.get(bodyKey);
+            if (!bodyStep) continue;
+            const bodyResult = await attemptStep(bodyStep, pass, tokens, options);
+            steps.push(bodyResult);
+            last = bodyResult.json;
+            if (bodyResult.status === "failed") {
+              failure ??= bodyResult;
+              return;
+            }
+          }
+          collected[index] = last;
+          if (index === passes.length - 1) lastPass = pass;
         }
-        collected.push(last);
-      }
-      context.item = undefined;
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, passes.length)) }, worker));
+      if (failure) return failure;
+      if (cancelled) return CANCEL;
+      // Later steps that read a body step see its result from the last pass, as before.
+      const finalPass = lastPass as TemplateContext | null;
+      if (finalPass) for (const bodyKey of body) if (finalPass.steps?.[bodyKey]) context.steps![bodyKey] = finalPass.steps[bodyKey];
       result.json = collected;
       context.steps![key] = { json: collected, status: undefined };
     }
@@ -242,7 +271,10 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
   } else {
     follow("trigger", "trigger");
   }
-  while (queue.length > 0) {
+  while (queue.length > 0 || joins.size > 0) {
+    releaseJoins(false);
+    // Nothing else can run, so any branch a join still waits on was skipped: let the join go ahead.
+    if (queue.length === 0) releaseJoins(true);
     if (await stopRequested()) return { status: "cancelled", steps, error: CANCELLED };
     const key = queue.shift()!;
     const result = await runOne(key);
@@ -461,6 +493,10 @@ async function runKind(kind: string, step: RunStep, context: TemplateContext, op
     return { waited: seconds };
   }
   if (kind === "http") return requestHttp(config, context, options);
+  if (kind === "join") {
+    const sources = incomingSources(options.edges ?? [], step.key).filter((source) => source !== "trigger" && context.steps?.[source] !== undefined);
+    return Object.fromEntries(sources.map((source) => [source, context.steps?.[source]?.json]));
+  }
   if (kind === "workflow") {
     if (!options.runWorkflow) throw new Error("Sub-workflows are not available in this run.");
     if ((options.depth ?? 0) >= 5) throw new Error("A workflow called itself too many times.");
@@ -712,4 +748,23 @@ function parseJson(body: string): unknown {
   } catch {
     return null;
   }
+}
+
+function incomingSources(edges: RunEdge[], key: string): string[] {
+  return [...new Set(edges.filter((edge) => edge.to === key).map((edge) => edge.from))];
+}
+
+function waitsForAll(step: RunStep | undefined): boolean {
+  return (step?.kind ?? "action") === "join" && (step?.config as { mode?: string } | undefined)?.mode !== "any";
+}
+
+export function loopSettings(config: Record<string, unknown> | undefined): { batchSize: number; concurrency: number } {
+  const whole = (value: unknown, max: number) => Math.min(max, Math.max(1, Math.floor(Number(value) || 1)));
+  return { batchSize: whole(config?.batchSize, 1000), concurrency: whole(config?.concurrency, 10) };
+}
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let index = 0; index < items.length; index += size) out.push(items.slice(index, index + size));
+  return out;
 }

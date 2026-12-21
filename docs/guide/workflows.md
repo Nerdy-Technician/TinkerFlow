@@ -27,7 +27,11 @@ A link fires when its source step succeeds, fails, or either, and can carry a co
 | `{{steps.<key>.json}}` | An earlier step's output. |
 | `{{trigger.body}}` | What started the run: the webhook body, form answers, or sample input. |
 | `{{vars.<name>}}` | A workspace or tenant variable. |
-| `{{item}}` | The current item inside a loop. |
+| `{{item}}` | The current item inside a loop, or the current batch when the loop has a batch size. |
+
+A step reached from two branches runs as soon as the first one arrives. To wait for both, link them into a **Join** step. With `"mode": "all"` (the default) it waits until every incoming branch has run, or can no longer run because a switch or failure link skipped it; its output is keyed by branch, like `{{steps.join.json.lookup}}`. With `"mode": "any"` it goes ahead on the first branch.
+
+A **Loop** runs its `each` branch once per item. Set `"batchSize"` to hand each pass a list of that many items, and `"concurrency"` (up to 10) to run that many passes side by side. Each pass sees only its own item and steps.
 
 :::
 
@@ -35,7 +39,7 @@ A link fires when its source step succeeds, fails, or either, and can carry a co
 
 Manual, schedule (cron, in UTC), webhook, form, polling an app action for changes, email (IMAP), and "when a workflow fails". A webhook can be verified with a header token or an HMAC-SHA256 signature of the body, and can wait for a Respond step to set the reply; both sit under **Advanced** in the trigger's Setup tab.
 
-The trigger's **Settings** tab holds the folder, tags, error workflow and minutes saved per run. Concurrency, template, tenant and worker pool are under **Advanced**.
+The trigger's **Settings** tab holds the folder, tags, error workflow and minutes saved per run. Each successful run records the minutes saved at the time it finished, and the **Dashboard** adds them up overall and per customer. Concurrency, template, tenant and worker pool are under **Advanced**.
 
 ## Error workflows
 
@@ -45,7 +49,7 @@ Pick an **error workflow** in a workflow's Settings to run it whenever that work
 
 ## Runs
 
-The Runs page filters by status, workflow and date range. Each run shows what started it (manual, schedule, webhook, form, API, retry…), and its steps as succeeded + skipped = total. A failed run gets a hint about the likely cause, with a link to the app or credential to fix.
+The Runs page filters by status, workflow and date range. Operators can cancel a run from its page: a queued or waiting run stops at once, and a running one stops before its next step. Steps that already ran are not undone. Each run shows what started it (manual, schedule, webhook, form, API, retry…), and its steps as succeeded + skipped = total. A failed run gets a hint about the likely cause, with a link to the app or credential to fix.
 
 ## App credentials
 

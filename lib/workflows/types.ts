@@ -3,7 +3,7 @@ import type { Condition } from "../runner/condition";
 export const triggerTypes = ["manual", "webhook", "cron", "form", "error", "poll", "imap"] as const;
 export type TriggerType = (typeof triggerTypes)[number];
 
-export const stepKinds = ["action", "http", "code", "set", "filter", "map", "merge", "loop", "switch", "wait", "stop", "workflow", "email", "ssh", "sql", "ai", "respond", "approval", "notify", "store"] as const;
+export const stepKinds = ["action", "http", "code", "set", "filter", "map", "merge", "join", "loop", "switch", "wait", "stop", "workflow", "email", "ssh", "sql", "ai", "respond", "approval", "notify", "store"] as const;
 export type StepKind = (typeof stepKinds)[number];
 
 export const formFieldTypes = ["text", "email", "number", "textarea", "select", "multiselect", "radio", "checkbox", "date", "file", "password", "hidden", "user", "tenant", "heading"] as const;
