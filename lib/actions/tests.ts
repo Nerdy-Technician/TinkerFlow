@@ -1,6 +1,6 @@
 "use server";
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
 import { getScope, scopeAllows, workflowVisible } from "../auth/scope";
@@ -58,13 +58,13 @@ export async function renameTest(workflowId: string, testId: string, formData: F
   const actor = await requireRole("editor");
   await visibleWorkflow(workflowId, actor);
   const name = String(formData.get("name") ?? "").trim().slice(0, 120);
-  if (name) await getDb().update(workflowTests).set({ name }).where(eq(workflowTests.id, testId));
+  if (name) await getDb().update(workflowTests).set({ name }).where(and(eq(workflowTests.id, testId), eq(workflowTests.workflowId, workflowId)));
   redirect(`/workflows/${workflowId}/tests`);
 }
 
 export async function deleteTest(workflowId: string, testId: string) {
   const actor = await requireRole("editor");
   await visibleWorkflow(workflowId, actor);
-  await getDb().delete(workflowTests).where(eq(workflowTests.id, testId));
+  await getDb().delete(workflowTests).where(and(eq(workflowTests.id, testId), eq(workflowTests.workflowId, workflowId)));
   redirect(`/workflows/${workflowId}/tests?notice=Test deleted`);
 }
