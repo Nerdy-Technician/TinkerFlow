@@ -826,6 +826,7 @@ export function WorkflowEditor({
               field={formFields[formFocus]}
               fields={formFields}
               operations={operations}
+              workflows={workflowChoices}
               onChange={(patch) => setFormFields(formFields.map((item, index) => (index === formFocus ? { ...item, ...patch } : item)))}
               onRemove={() => {
                 setFormFields(formFields.filter((_, index) => index !== formFocus));

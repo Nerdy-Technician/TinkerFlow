@@ -7,8 +7,11 @@ export type TriggerType = (typeof triggerTypes)[number];
 export const stepKinds = ["action", "http", "code", "set", "filter", "map", "merge", "join", "loop", "switch", "wait", "stop", "workflow", "email", "ssh", "sql", "ai", "respond", "approval", "notify", "store"] as const;
 export type StepKind = (typeof stepKinds)[number];
 
-export const formFieldTypes = ["text", "email", "number", "textarea", "select", "multiselect", "radio", "checkbox", "date", "file", "password", "hidden", "user", "tenant", "heading"] as const;
+export const formFieldTypes = ["text", "email", "number", "textarea", "select", "multiselect", "radio", "checkbox", "date", "file", "password", "hidden", "user", "tenant", "heading", "url", "tel", "time", "datetime", "rating"] as const;
 export type FormFieldType = (typeof formFieldTypes)[number];
+
+export const showWhenOps = ["equals", "not_equals", "contains", "one_of", "empty", "not_empty"] as const;
+export type ShowWhenOp = (typeof showWhenOps)[number];
 
 export type FormFieldRules = {
   minLength?: number;
@@ -28,9 +31,10 @@ export type FormField = {
   defaultValue?: string;
   prefill?: "value" | "query" | "tenant";
   validate?: FormFieldRules;
-  showWhen?: { field: string; equals: string };
+  showWhen?: { field: string; equals: string; op?: ShowWhenOp };
   options?: string;
   operationId?: string;
+  optionsWorkflowId?: string;
   itemsPath?: string;
   labelPath?: string;
   valuePath?: string;

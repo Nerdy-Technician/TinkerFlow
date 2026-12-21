@@ -83,6 +83,11 @@ export async function claimNextRunId(labels = parseWorkerLabels(process.env.WORK
   });
 }
 
+// Runs a workflow straight away and returns what a caller would get, for filling a form's choices.
+export function runWorkflowInline(workflowId: string, input: unknown): Promise<unknown> {
+  return callWorkflow(workflowId, input, 0);
+}
+
 // Runs another workflow inline. Declared inputs are checked first; declared outputs are what the
 // caller gets back, otherwise every step's output keyed by step.
 async function callWorkflow(workflowId: string, input: unknown, depth: number): Promise<unknown> {

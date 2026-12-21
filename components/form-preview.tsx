@@ -144,6 +144,27 @@ function FieldControl({
       </label>
     );
   }
+  if (field.type === "rating") {
+    return (
+      <fieldset className="grid gap-1.5">
+        <legend className="label">
+          {field.label || field.key}
+          {field.required ? <span className="text-bad"> *</span> : null}
+        </legend>
+        <div className="flex gap-1">
+          {["1", "2", "3", "4", "5"].map((score) => (
+            <label key={score} className="cursor-pointer">
+              <input type="radio" name={named ? field.key || `rating-${index}` : undefined} value={score} checked={text === score} onChange={() => onChange(score)} required={named && field.required} className="peer sr-only" />
+              <span className="flex h-9 w-9 items-center justify-center rounded-md border border-line-strong font-mono text-sm text-muted peer-checked:border-ember peer-checked:bg-ember peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-ember/40 hover:border-ember">
+                {score}
+              </span>
+            </label>
+          ))}
+        </div>
+        {field.help ? <p className="hint">{field.help}</p> : null}
+      </fieldset>
+    );
+  }
   if (field.type === "radio") {
     return (
       <fieldset className="grid gap-1.5">
@@ -178,7 +199,7 @@ function FieldControl({
         <input
           id={named ? field.key : undefined}
           name={named ? field.key : undefined}
-          type={field.type === "number" ? "number" : field.type === "email" ? "email" : field.type === "date" ? "date" : field.type === "password" ? "password" : "text"}
+          type={inputType(field.type)}
           required={named && field.required}
           min={named && field.type === "number" ? rules.min : undefined}
           max={named && field.type === "number" ? rules.max : undefined}
@@ -250,4 +271,10 @@ function compiles(pattern: string): boolean {
   } catch {
     return false;
   }
+}
+
+const htmlTypes: Partial<Record<FormField["type"], string>> = { number: "number", email: "email", date: "date", password: "password", url: "url", tel: "tel", time: "time", datetime: "datetime-local" };
+
+function inputType(type: FormField["type"]): string {
+  return htmlTypes[type] ?? "text";
 }

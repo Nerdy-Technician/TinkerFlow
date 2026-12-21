@@ -93,7 +93,11 @@ A workflow can run for no tenant, one tenant, or once for each tenant, using tha
 
 ## Forms and portals
 
-A form starts its workflow when submitted. A field can be a dropdown: list choices one per line (`value|Label`), or point the field at a GET action, with label and value paths that default to `name` and `id`. An **app** (portal) groups forms behind one branded link for a customer, and lists the requests they sent with each one's status: received, in progress, done or could not finish. Requests are matched to the person signed in, or to the browser they were sent from.
+A form starts its workflow when submitted. Fields can be text, long text, email, number, date, time, date and time, web address, phone, password, checkbox, dropdown, multi-select, choice, a 1–5 rating, file, person, tenant, hidden or a heading; each is checked on submit.
+
+A dropdown's choices can be listed one per line (`value|Label`), filled from a GET action, or filled by a **workflow** that runs when someone opens the form (its answer is kept for a minute). The workflow can return a list, a list named `options`, or declare an output that is a list; items can be text or objects, read with label and value paths that default to `label`/`name` and `value`/`id`.
+
+**Show this field when** another field equals, doesn't equal, contains, is one of (comma-separated), is empty, or is filled in. A hidden field is skipped, even if required. An **app** (portal) groups forms behind one branded link for a customer, and lists the requests they sent with each one's status: received, in progress, done or could not finish. Requests are matched to the person signed in, or to the browser they were sent from.
 
 ## Organising workflows
 

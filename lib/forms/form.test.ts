@@ -89,3 +89,45 @@ describe("form result", () => {
     expect(formResultMessage("failed", null).message).toBe("The workflow did not finish.");
   });
 });
+
+describe("richer form fields", () => {
+  const base = { key: "x", label: "X", type: "text" as const, required: false };
+
+  it("checks the new field types", async () => {
+    const { fieldProblem } = await import("./parse");
+    expect(fieldProblem({ ...base, type: "url" }, "example.com")).toMatch(/web address/);
+    expect(fieldProblem({ ...base, type: "url" }, "https://example.com/a")).toBeNull();
+    expect(fieldProblem({ ...base, type: "tel" }, "+44 20 7946 0958")).toBeNull();
+    expect(fieldProblem({ ...base, type: "tel" }, "call me")).toMatch(/phone/);
+    expect(fieldProblem({ ...base, type: "time" }, "25:00")).toMatch(/time/);
+    expect(fieldProblem({ ...base, type: "datetime" }, "2026-12-21T09:30")).toBeNull();
+    expect(fieldProblem({ ...base, type: "rating" }, "6")).toMatch(/1 to 5/);
+  });
+
+  it("shows fields on richer conditions", async () => {
+    const { fieldVisible } = await import("./parse");
+    const when = (op: string, equals = "") => ({ ...base, showWhen: { field: "kind", equals, op: op as never } });
+    expect(fieldVisible(when("not_equals", "a"), { kind: "b" })).toBe(true);
+    expect(fieldVisible(when("one_of", "a, b"), { kind: "b" })).toBe(true);
+    expect(fieldVisible(when("one_of", "a, b"), { kind: "c" })).toBe(false);
+    expect(fieldVisible(when("contains", "vpn"), { kind: "email,vpn" })).toBe(true);
+    expect(fieldVisible(when("empty"), { kind: "" })).toBe(true);
+    expect(fieldVisible(when("not_empty"), { kind: "" })).toBe(false);
+    expect(fieldVisible({ ...base, showWhen: { field: "kind", equals: "a" } }, { kind: "a" })).toBe(true);
+  });
+
+  it("reads choices from what an options workflow returned", async () => {
+    const { choicesFromResult } = await import("./parse");
+    expect(choicesFromResult(["a", "b"])).toEqual([{ label: "a", value: "a" }, { label: "b", value: "b" }]);
+    expect(choicesFromResult({ options: [{ id: 1, name: "Acme" }] })).toEqual([{ label: "Acme", value: "1" }]);
+    expect(choicesFromResult({ sites: [{ code: "LDN", title: "London" }] }, "title", "code")).toEqual([{ label: "London", value: "LDN" }]);
+    expect(choicesFromResult({ nothing: 1 })).toEqual([]);
+  });
+});
+
+describe("options workflow results keyed by step", () => {
+  it("finds the list inside a step's result", async () => {
+    const { choicesFromResult } = await import("./parse");
+    expect(choicesFromResult({ sites: { options: [{ id: "LDN", name: "London" }] } })).toEqual([{ label: "London", value: "LDN" }]);
+  });
+});
