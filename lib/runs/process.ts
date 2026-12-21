@@ -81,6 +81,74 @@ export async function claimNextRunId(labels = parseWorkerLabels(process.env.WORK
   });
 }
 
+type StepRow = typeof workflowSteps.$inferSelect;
+type EdgeRow = typeof workflowEdges.$inferSelect;
+
+// The steps and links a run uses: the published copy, or the saved draft for test runs from the
+// editor and for workflows that were never published.
+async function loadWorkflowGraph(workflowId: string, useDraft: boolean) {
+  const db = getDb();
+  const [workflow] = await db
+    .select({ publishedVersion: workflows.publishedVersion, publishedSteps: workflows.publishedSteps, publishedEdges: workflows.publishedEdges })
+    .from(workflows)
+    .where(eq(workflows.id, workflowId));
+  const published = !useDraft && (workflow?.publishedVersion ?? 0) > 0;
+  const stepRows = published
+    ? ((workflow?.publishedSteps ?? []) as StepRow[])
+    : await db.select().from(workflowSteps).where(eq(workflowSteps.workflowId, workflowId)).orderBy(asc(workflowSteps.position));
+  const edgeRows = published ? ((workflow?.publishedEdges ?? []) as EdgeRow[]) : await db.select().from(workflowEdges).where(eq(workflowEdges.workflowId, workflowId));
+  const operationIds = [...new Set(stepRows.map((row) => row.operationId).filter((id): id is string => Boolean(id)))];
+  const operationRows =
+    operationIds.length > 0
+      ? await db
+          .select({
+            id: operations.id,
+            method: operations.method,
+            path: operations.path,
+            integrationId: integrations.id,
+            baseUrl: integrations.baseUrl,
+            allowPrivateNetwork: integrations.allowPrivateNetwork,
+            ratePerSecond: integrations.ratePerSecond,
+            authType: integrations.authType,
+            authConfig: integrations.authConfig,
+            secretCiphertext: integrations.secretCiphertext,
+          })
+          .from(operations)
+          .leftJoin(integrations, eq(operations.integrationId, integrations.id))
+          .where(inArray(operations.id, operationIds))
+      : [];
+  const operationById = new Map(operationRows.map((row) => [row.id, row]));
+  const rows = stepRows.map((step) => {
+    const operation = step.operationId ? operationById.get(step.operationId) : undefined;
+    return {
+      stepKey: step.stepKey,
+      kind: step.kind,
+      config: step.config,
+      credentialId: step.credentialId,
+      retries: step.retries,
+      timeoutMs: step.timeoutMs,
+      continueOnError: step.continueOnError,
+      paginate: step.paginate,
+      pageStyle: step.pageStyle,
+      pageLimit: step.pageLimit,
+      pageSize: step.pageSize,
+      pageParam: step.pageParam,
+      pinned: step.pinned,
+      inputTemplate: step.inputTemplate,
+      method: operation?.method ?? null,
+      path: operation?.path ?? null,
+      integrationId: operation?.integrationId ?? null,
+      baseUrl: operation?.baseUrl ?? null,
+      allowPrivateNetwork: operation?.allowPrivateNetwork ?? null,
+      ratePerSecond: operation?.ratePerSecond ?? null,
+      authType: operation?.authType ?? null,
+      authConfig: operation?.authConfig ?? null,
+      secretCiphertext: operation?.secretCiphertext ?? null,
+    };
+  });
+  return { rows, edges: edgeRows };
+}
+
 export async function processClaimedRun(runId: string): Promise<void> {
   const db = getDb();
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
@@ -97,39 +165,8 @@ export async function processClaimedRun(runId: string): Promise<void> {
 
 async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, depth: number, runId?: string): Promise<RunResult> {
   const db = getDb();
-  const rows = await db
-    .select({
-      stepKey: workflowSteps.stepKey,
-      kind: workflowSteps.kind,
-      config: workflowSteps.config,
-      credentialId: workflowSteps.credentialId,
-      retries: workflowSteps.retries,
-      timeoutMs: workflowSteps.timeoutMs,
-      continueOnError: workflowSteps.continueOnError,
-      paginate: workflowSteps.paginate,
-      pageStyle: workflowSteps.pageStyle,
-      pageLimit: workflowSteps.pageLimit,
-      pageSize: workflowSteps.pageSize,
-      pageParam: workflowSteps.pageParam,
-      pinned: workflowSteps.pinned,
-      inputTemplate: workflowSteps.inputTemplate,
-      method: operations.method,
-      path: operations.path,
-      integrationId: integrations.id,
-      baseUrl: integrations.baseUrl,
-      allowPrivateNetwork: integrations.allowPrivateNetwork,
-      ratePerSecond: integrations.ratePerSecond,
-      authType: integrations.authType,
-      authConfig: integrations.authConfig,
-      secretCiphertext: integrations.secretCiphertext,
-    })
-    .from(workflowSteps)
-    .leftJoin(operations, eq(workflowSteps.operationId, operations.id))
-    .leftJoin(integrations, eq(operations.integrationId, integrations.id))
-    .where(eq(workflowSteps.workflowId, workflowId))
-    .orderBy(asc(workflowSteps.position));
-  const edges = await db.select().from(workflowEdges).where(eq(workflowEdges.workflowId, workflowId));
   const [runRow] = runId ? await db.select().from(runs).where(eq(runs.id, runId)) : [];
+  const { rows, edges } = await loadWorkflowGraph(workflowId, runRow?.useDraft === true);
   const credentialIds = rows
     .flatMap((row) => [row.credentialId, (row.config as { credentialId?: string } | null)?.credentialId])
     .filter((id): id is string => Boolean(id));

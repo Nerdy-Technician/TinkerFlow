@@ -1,7 +1,8 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { WorkflowEditor } from "@/components/workflow-editor";
-import { deleteWorkflow, duplicateWorkflow, enqueueManualRun } from "@/lib/actions/workflows";
+import { deleteWorkflow, duplicateWorkflow, enqueueManualRun, publishWorkflow } from "@/lib/actions/workflows";
+import { draftChanges, type PublishedEdge, type PublishedStep } from "@/lib/workflows/publish";
 import { hasRole } from "@/lib/auth/roles";
 import { currentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
@@ -43,6 +44,13 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
     .map((row) => ({ id: row.id, name: row.name, triggerType: row.triggerType }));
   const health = await workerHealth();
   const directory = await formDirectory(user);
+  const changes =
+    workflow.publishedVersion > 0
+      ? draftChanges(
+          { steps: (workflow.publishedSteps ?? []) as PublishedStep[], edges: (workflow.publishedEdges ?? []) as PublishedEdge[] },
+          { steps: steps as unknown as PublishedStep[], edges: edges as unknown as PublishedEdge[] },
+        )
+      : null;
 
   return (
     <div className="h-full min-h-0">
@@ -51,6 +59,13 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
         webhookUrl={`${origin}/api/webhooks/${workflow.webhookToken}`}
         runAction={hasRole(user.role, "operator") ? enqueueManualRun.bind(null, workflow.id) : undefined}
         duplicateAction={duplicateWorkflow.bind(null, workflow.id)}
+        publish={{
+          action: hasRole(user.role, "editor") ? publishWorkflow.bind(null, workflow.id) : undefined,
+          version: workflow.publishedVersion,
+          publishedAt: workflow.publishedAt?.toLocaleString() ?? null,
+          publishedBy: workflow.publishedBy,
+          changes,
+        }}
         deleteAction={deleteWorkflow.bind(null, workflow.id)}
         readOnly={!hasRole(user.role, "editor")}
         variableNames={variableRows.map((row) => row.name)}
@@ -65,6 +80,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
           return {
             id: version.id,
             name: version.name,
+            number: version.number,
             createdAt: version.createdAt.toLocaleString(),
             steps: (snapshot.steps ?? []).map((step) => ({ stepKey: step.stepKey ?? "", kind: step.kind ?? "action" })),
           };

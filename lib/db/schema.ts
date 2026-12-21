@@ -122,6 +122,11 @@ export const workflows = pgTable("workflows", {
   minutesSaved: integer("minutes_saved").notNull().default(0),
   retryAttempts: integer("retry_attempts").notNull().default(0),
   retryDelaySeconds: integer("retry_delay_seconds").notNull().default(60),
+  publishedVersion: integer("published_version").notNull().default(0),
+  publishedSteps: jsonb("published_steps"),
+  publishedEdges: jsonb("published_edges"),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  publishedBy: text("published_by").notNull().default(""),
   lastFiredAt: timestamp("last_fired_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -172,6 +177,7 @@ export const workflowVersions = pgTable("workflow_versions", {
     .notNull()
     .references(() => workflows.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  number: integer("number").notNull().default(0),
   snapshot: jsonb("snapshot").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -208,6 +214,7 @@ export const runs = pgTable("runs", {
   attempt: integer("attempt").notNull().default(1),
   runAfter: timestamp("run_after", { withTimezone: true }),
   deadLetterAt: timestamp("dead_letter_at", { withTimezone: true }),
+  useDraft: boolean("use_draft").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),

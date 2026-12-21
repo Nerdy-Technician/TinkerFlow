@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
 import { getScope, scopeAllows, workflowVisible as visibleInScope } from "../auth/scope";
@@ -190,7 +190,12 @@ export async function saveWorkflow(draft: WorkflowDraft) {
     name,
     snapshot: { name, triggerType: draft.triggerType, cron: draft.cron, formFields: draft.formFields ?? [], formOptions: cleanFormOptions(draft.formOptions), folder: draft.folder ?? "", tags: cleanTags(draft.tags), steps: draft.steps, edges: draft.edges },
   });
-  const old = await db.select({ id: workflowVersions.id }).from(workflowVersions).where(eq(workflowVersions.workflowId, id)).orderBy(workflowVersions.createdAt);
+  // Published versions are kept; only plain saves are pruned.
+  const old = await db
+    .select({ id: workflowVersions.id })
+    .from(workflowVersions)
+    .where(and(eq(workflowVersions.workflowId, id), eq(workflowVersions.number, 0)))
+    .orderBy(workflowVersions.createdAt);
   if (old.length > 30) {
     await db.delete(workflowVersions).where(inArray(workflowVersions.id, old.slice(0, old.length - 30).map((row) => row.id)));
   }
@@ -418,7 +423,7 @@ export async function retryRun(workflowId: string, runId: string) {
   if (!previous || previous.workflowId !== workflowId || !scopeAllows(await getScope(actor), previous.tenantId)) redirect(`/workflows/${workflowId}/runs`);
   const [run] = await db
     .insert(runs)
-    .values({ workflowId, status: "queued", source: "retry", startedBy: actor.email, tenantId: previous.tenantId, triggerPayload: previous.triggerPayload ?? { body: {} } })
+    .values({ workflowId, status: "queued", source: "retry", startedBy: actor.email, tenantId: previous.tenantId, triggerPayload: previous.triggerPayload ?? { body: {} }, useDraft: previous.useDraft })
     .returning();
   if (!run) throw new Error("Run was not queued");
   await db.update(runs).set({ deadLetterAt: null }).where(eq(runs.id, runId));
@@ -435,6 +440,35 @@ export async function dismissDeadLetter(workflowId: string, runId: string) {
   await db.update(runs).set({ deadLetterAt: null }).where(eq(runs.id, runId));
   await recordAudit(actor.email, "run.dismissed", workflowId, { runId });
   redirect(`/workflows/${workflowId}/runs/${runId}`);
+}
+
+// Copies the saved draft's steps and links onto the workflow as the version triggers run.
+export async function publishWorkflow(workflowId: string) {
+  const actor = await requireRole("editor");
+  const db = getDb();
+  const [workflow] = await db.select().from(workflows).where(eq(workflows.id, workflowId));
+  if (!workflow || !visibleInScope(await getScope(actor), workflow)) redirect("/workflows");
+  const steps = await db.select().from(workflowSteps).where(eq(workflowSteps.workflowId, workflowId)).orderBy(asc(workflowSteps.position));
+  const edges = await db.select().from(workflowEdges).where(eq(workflowEdges.workflowId, workflowId));
+  const version = workflow.publishedVersion + 1;
+  await db
+    .update(workflows)
+    .set({
+      publishedVersion: version,
+      publishedSteps: steps.map((step) => withoutIds(step)),
+      publishedEdges: edges.map((edge) => withoutIds(edge)),
+      publishedAt: new Date(),
+      publishedBy: actor.email,
+    })
+    .where(eq(workflows.id, workflowId));
+  const [saved] = await db.select().from(workflowVersions).where(eq(workflowVersions.workflowId, workflowId)).orderBy(desc(workflowVersions.createdAt)).limit(1);
+  if (saved) await db.insert(workflowVersions).values({ workflowId, name: `v${version} published`, number: version, snapshot: saved.snapshot });
+  await recordAudit(actor.email, "workflow.published", workflow.name, { id: workflowId, version });
+  redirect(`/workflows/${workflowId}`);
+}
+
+function withoutIds<T extends { id: string; workflowId: string }>(row: T): Omit<T, "id" | "workflowId"> {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => key !== "id" && key !== "workflowId")) as Omit<T, "id" | "workflowId">;
 }
 
 // Queued and waiting runs stop at once. A running run stops before its next step.
@@ -505,7 +539,8 @@ export async function enqueueManualRun(workflowId: string, formData?: FormData) 
   const sample = formData?.get("sampleBody");
   const problem = typeof sample === "string" ? checkSampleBody(sample) : null;
   if (problem) redirect(`/workflows/${workflowId}?error=${encodeURIComponent(problem)}`);
-  const queued = await insertRunsForWorkflow(workflowId, { body: readSampleBody(sample) }, "manual", actor.id);
+  // Running from the editor tests the saved draft, even when an older version is published.
+  const queued = await insertRunsForWorkflow(workflowId, { body: readSampleBody(sample) }, "manual", actor.id, undefined, { useDraft: true });
   const run = queued[0];
   if (!run) redirect(`/workflows/${workflowId}?error=${encodeURIComponent("This workflow runs for each tenant, and there are no tenants in scope.")}`);
   await recordAudit(actor.email, "run.started", workflowId, { runId: run.id });

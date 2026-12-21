@@ -14,6 +14,8 @@ Select a step to open its panel:
 
 The toolbar runs the saved workflow, tests the selected step, saves (Ctrl+S), undoes and redoes (Ctrl+Z, Ctrl+Shift+Z), fits the canvas and shows version history. Delete removes the selected step or link.
 
+**Save** keeps a draft. **Publish** makes the saved draft's steps and links the version that triggers, the API and other workflows run; the toolbar shows which version is live and what the draft changes since then (hover for the step keys). The play button always runs the draft, so you can test changes before publishing. A workflow that was never published runs whatever was saved last, as before. Trigger settings, such as the schedule or form, apply as soon as you save. Published versions stay in version history.
+
 **Debug** lists recent runs. Pick one to see it on the canvas, with each step marked succeeded, failed or skipped; click a step for what it sent and got back.
 
 ## Steps and links

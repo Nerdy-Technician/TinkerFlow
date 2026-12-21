@@ -15,6 +15,7 @@ import { actionKeyBase, keyIsAutomatic, uniqueStepKey } from "@/lib/workflows/st
 import { variableSuggestions } from "@/lib/workflows/inputs";
 import { stepKinds, type FormAccess, type FormField, type FormOptions } from "@/lib/workflows/types";
 import type { EdgeDraft, EdgeOutcome, OperationChoice, StepDraft, TriggerType, WorkflowDraft } from "@/lib/workflows/types";
+import { hasChanges, type DraftChanges } from "@/lib/workflows/publish";
 import { ActionSelect } from "./action-select";
 import { FormDesigner, FormFieldInspector, FormSettingsInspector } from "./form-designer";
 import { AppMark } from "./app-mark";
@@ -54,6 +55,7 @@ export function WorkflowEditor({
   webhookUrl,
   runs = [],
   runAction,
+  publish,
   duplicateAction,
   deleteAction,
   variableNames = [],
@@ -69,7 +71,8 @@ export function WorkflowEditor({
   workflow: WorkflowDraft;
   operations: OperationChoice[];
   credentials?: { id: string; name: string; authType?: string; integrationId: string | null }[];
-  versions?: { id: string; name: string; createdAt: string; steps: { stepKey: string; kind: string }[] }[];
+  versions?: { id: string; name: string; number?: number; createdAt: string; steps: { stepKey: string; kind: string }[] }[];
+  publish?: { action?: (formData: FormData) => void | Promise<void>; version: number; publishedAt: string | null; publishedBy: string; changes: DraftChanges | null };
   tenants?: { id: string; name: string }[];
   people?: { label: string; value: string }[];
   workflowChoices?: { id: string; name: string; triggerType: string }[];
@@ -732,11 +735,23 @@ export function WorkflowEditor({
             className="field !h-9 w-56 font-mono !text-xs"
           />
           {readOnly ? null : (
-            <button type="submit" className="btn btn-sm !h-9 gap-1.5" disabled={saving} title="Save (Ctrl+S)">
+            <button type="submit" className="btn btn-sm !h-9 gap-1.5" disabled={saving} title="Save the draft (Ctrl+S)">
               <Icon name="save" className="h-4 w-4" />
               {saving ? "Saving…" : "Save"}
             </button>
           )}
+          {publish?.action && workflow.id ? (
+            <button
+              formAction={publish.action}
+              formNoValidate
+              className="btn btn-sm !h-9"
+              disabled={saving || canUndo || (publish.changes !== null && !hasChanges(publish.changes))}
+              title={canUndo ? "Save your changes first, then publish" : "Make the saved draft the version triggers run"}
+            >
+              Publish
+            </button>
+          ) : null}
+          {publish && workflow.id ? <PublishStatus publish={publish} unsaved={canUndo} /> : null}
           <span className="mx-1 h-6 w-px bg-line" />
           <ToolButton icon="undo" label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={doUndo} />
           <ToolButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={doRedo} />
@@ -760,7 +775,7 @@ export function WorkflowEditor({
                       <div key={version.id} className="grid gap-1">
                         <div className="flex items-center gap-1">
                           <button type="button" className="btn btn-ghost btn-sm min-w-0 flex-1 justify-between" onClick={() => setCompareId(compareId === version.id ? null : version.id)}>
-                            <span className="truncate">{version.name}</span>
+                            <span className={`truncate ${version.number ? "font-semibold text-ok" : ""}`}>{version.name}</span>
                             <span className="text-muted">{version.createdAt}</span>
                           </button>
                           <button type="button" className="btn btn-sm" onClick={() => restoreWorkflowVersion(version.id)}>
@@ -1729,3 +1744,30 @@ function portFor(step?: StepDraft) {
   return "";
 }
 
+
+// Which version triggers run, and what the saved draft changes since then.
+function PublishStatus({ publish, unsaved }: { publish: { version: number; publishedAt: string | null; publishedBy: string; changes: DraftChanges | null }; unsaved: boolean }) {
+  if (publish.version === 0) {
+    return (
+      <span className="max-w-48 px-1 text-[11px] leading-tight text-muted" title="Until the first publish, triggers run whatever was saved last.">
+        Not published. Triggers run the saved draft.
+      </span>
+    );
+  }
+  const changes = publish.changes;
+  const parts = changes
+    ? [
+        changes.added.length ? `${changes.added.length} added` : null,
+        changes.changed.length ? `${changes.changed.length} changed` : null,
+        changes.removed.length ? `${changes.removed.length} removed` : null,
+        changes.links ? `${changes.links} ${changes.links === 1 ? "link" : "links"}` : null,
+      ].filter(Boolean)
+    : [];
+  const detail = changes ? [...changes.added.map((key) => `+ ${key}`), ...changes.changed.map((key) => `~ ${key}`), ...changes.removed.map((key) => `− ${key}`)].join("\n") : "";
+  return (
+    <span className="max-w-52 px-1 text-[11px] leading-tight" title={`v${publish.version} published${publish.publishedBy ? ` by ${publish.publishedBy}` : ""}${publish.publishedAt ? `, ${publish.publishedAt}` : ""}${detail ? `\n\n${detail}` : ""}`}>
+      <span className="font-medium text-ok">v{publish.version} live</span>
+      <span className="block text-muted">{unsaved ? "Unsaved edits" : parts.length ? `Draft: ${parts.join(", ")}` : "Draft matches"}</span>
+    </span>
+  );
+}
