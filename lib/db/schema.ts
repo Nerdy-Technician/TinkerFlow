@@ -184,6 +184,22 @@ export const workflowVersions = pgTable("workflow_versions", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const workflowTests = pgTable("workflow_tests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workflowId: uuid("workflow_id")
+    .notNull()
+    .references(() => workflows.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  triggerPayload: jsonb("trigger_payload").notNull().default({}),
+  // Every step's output in the saved run; steps that reach outside replay from these.
+  recorded: jsonb("recorded").notNull().default({}),
+  expectedStatus: text("expected_status").notNull().default("succeeded"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastPassed: boolean("last_passed"),
+  lastResult: jsonb("last_result"),
+});
+
 export const credentials = pgTable("credentials", {
   id: uuid("id").primaryKey().defaultRandom(),
   integrationId: uuid("integration_id").references(() => integrations.id, { onDelete: "cascade" }),

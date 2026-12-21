@@ -40,9 +40,14 @@ export default async function RunsPage({
         back={{ href: `/workflows/${id}`, label: workflow.name }}
         title="Runs"
         actions={
-          <Link href={`/workflows/${id}`} className="btn">
-            Open workflow
-          </Link>
+          <>
+            <Link href={`/workflows/${id}/tests`} className="btn">
+              Tests
+            </Link>
+            <Link href={`/workflows/${id}`} className="btn">
+              Open workflow
+            </Link>
+          </>
         }
       />
       <PageBody>

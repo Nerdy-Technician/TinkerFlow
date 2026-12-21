@@ -4,6 +4,7 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { RunWatcher } from "@/components/run-watcher";
 import { Icon, PageBody, PageHeader, StatusBadge, formatDuration } from "@/components/ui";
 import { cancelRun, dismissDeadLetter, retryFromStep, retryRun } from "@/lib/actions/workflows";
+import { saveRunAsTest } from "@/lib/actions/tests";
 import { hasRole } from "@/lib/auth/roles";
 import { getScope, scopeAllows } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
@@ -50,6 +51,13 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                   </ConfirmButton>
                 </form>
               )
+            ) : null}
+            {(run.status === "succeeded" || run.status === "failed") && hasRole(user.role, "editor") ? (
+              <form action={saveRunAsTest.bind(null, id, run.id)}>
+                <button type="submit" className="btn" title="Keep this run's input and step outputs, to replay after you change the workflow">
+                  Save as test
+                </button>
+              </form>
             ) : null}
             {finished && hasRole(user.role, "operator") && steps.some((step) => step.status === "failed") ? (
               <form action={retryFromStep.bind(null, id, run.id, steps.find((step) => step.status === "failed")?.stepKey ?? "")}>

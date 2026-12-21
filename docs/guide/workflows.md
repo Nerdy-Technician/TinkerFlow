@@ -85,6 +85,10 @@ Set **Retry failed runs** in a workflow's Settings to run the whole workflow aga
 
 Failure alerts go to an email address and to one channel: Slack, Microsoft Teams, Discord, Telegram, ntfy, Gotify or any JSON webhook (Settings → General). Each alert links to the failed run. Each run shows what started it (manual, schedule, webhook, form, API, retry…), and its steps as succeeded + skipped = total. A failed run gets a hint about the likely cause, with a link to the app or credential to fix.
 
+## Tests
+
+**Save as test** on a finished run keeps its input and every step's output. The workflow's **Tests** page (from its Runs page) replays each test against the current draft: steps that reach outside (app actions, HTTP, SSH, SQL, email, notifications, AI, sub-workflows, the data store, approvals and waits) return what they returned in the saved run, and everything else runs again. A test passes when the run ends the same way and every step that was there before gives the same output; it shows the recorded and new output side by side when one changes. Steps added since the run was saved don't fail a test, unless they call out, because there's nothing recorded for them to replay.
+
 ## App credentials
 
 The **Credentials** page lists every credential, the app it belongs to, its tenant, and the workflows that use it. On the Integrations page each app's dot shows whether its credential works, judged by the last call a workflow made to it.
