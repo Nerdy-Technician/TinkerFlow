@@ -19,13 +19,13 @@ export function decideFormAccess(
 
 export function safeFormNext(value: string | undefined): string {
   const local = value?.startsWith("/f/") || value?.startsWith("/p/") || value?.startsWith("/a/");
-  if (!value || !local || value.startsWith("//") || value.includes("\\") || value.includes("..")) return "/workflows";
+  if (!value || !local || value.startsWith("//") || value.includes("\\") || value.includes("..")) return "/dashboard";
   try {
     const url = new URL(value, "http://local");
-    if (url.origin !== "http://local" || !(url.pathname.startsWith("/f/") || url.pathname.startsWith("/p/") || url.pathname.startsWith("/a/"))) return "/workflows";
+    if (url.origin !== "http://local" || !(url.pathname.startsWith("/f/") || url.pathname.startsWith("/p/") || url.pathname.startsWith("/a/"))) return "/dashboard";
     return `${url.pathname}${url.search}`;
   } catch {
-    return "/workflows";
+    return "/dashboard";
   }
 }
 

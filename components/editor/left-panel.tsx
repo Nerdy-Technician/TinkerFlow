@@ -1,3 +1,7 @@
+import type { CallableWorkflow } from "./workflow-io";
+import type { TemplateContext } from "@/lib/runner/template";
+import { ExpressionTester } from "./expression-tester";
+import { BuiltinMark } from "./catalog";
 import { Fragment, useState } from "react";
 import type { OperationChoice, TriggerType } from "@/lib/workflows/types";
 import { AppMark } from "../app-mark";
@@ -20,6 +24,9 @@ export function LeftPanel({
   onAction,
   onBuiltin,
   onTrigger,
+  workflows = [],
+  onWorkflow,
+  previewScope = {},
 }: {
   operations: OperationChoice[];
   trigger: TriggerType;
@@ -28,6 +35,9 @@ export function LeftPanel({
   onAction: (operation: OperationChoice) => void;
   onBuiltin: (kind: BuiltinKind) => void;
   onTrigger: (trigger: TriggerType) => void;
+  workflows?: CallableWorkflow[];
+  onWorkflow?: (workflow: CallableWorkflow) => void;
+  previewScope?: TemplateContext;
 }) {
   const [tab, setTab] = useState<"apps" | "vars">("apps");
   const [query, setQuery] = useState("");
@@ -43,6 +53,7 @@ export function LeftPanel({
   const groups = paletteGroups
     .map((group) => ({ ...group, kinds: group.kinds.filter((kind) => !needle || `${builtinLabels[kind]} ${group.label}`.toLowerCase().includes(needle)) }))
     .filter((group) => group.kinds.length > 0);
+  const callable = workflows.filter((workflow) => ((workflow.inputs ?? []).length > 0 || (workflow.outputs ?? []).length > 0) && (!needle || workflow.name.toLowerCase().includes(needle)));
   const toggle = (id: string) => setCollapsed((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
 
   return (
@@ -131,10 +142,33 @@ export function LeftPanel({
             {groups.filter((group) => group.id !== "ai").map((group) => (
               <PaletteGroup key={group.id} group={group} open={!collapsed.includes(group.id) || Boolean(needle)} onToggle={() => toggle(group.id)} readOnly={readOnly} onBuiltin={onBuiltin} />
             ))}
+            {callable.length > 0 ? (
+              <section className="mb-4">
+                <p className="eyebrow mb-1.5" title="Workflows that declare inputs or outputs">
+                  Your workflows
+                </p>
+                <div className="grid gap-px">
+                  {callable.map((workflow) => (
+                    <button
+                      key={workflow.id}
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => onWorkflow?.(workflow)}
+                      title={[`Inputs: ${(workflow.inputs ?? []).map((field) => field.name).join(", ") || "none"}`, `Outputs: ${(workflow.outputs ?? []).map((field) => field.name).join(", ") || "every step"}`].join("\n")}
+                      className="group flex min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-ember/10 disabled:cursor-default"
+                    >
+                      <BuiltinMark kind="workflow" className="h-5 w-5" />
+                      <span className="truncate group-hover:text-ember">{workflow.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
           </div>
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto p-3">
+          <ExpressionTester scope={previewScope} />
           <p className="eyebrow mb-2">Use in any field</p>
           <p className="hint mb-3">Click to copy. Paste into an input, a condition, or a code step.</p>
           <div className="flex flex-wrap gap-1">

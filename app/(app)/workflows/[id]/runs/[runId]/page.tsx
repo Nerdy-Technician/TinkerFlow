@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ConfirmButton } from "@/components/confirm-button";
 import { RunWatcher } from "@/components/run-watcher";
 import { Icon, PageBody, PageHeader, StatusBadge, formatDuration } from "@/components/ui";
-import { retryFromStep, retryRun } from "@/lib/actions/workflows";
+import { cancelRun, dismissDeadLetter, retryFromStep, retryRun } from "@/lib/actions/workflows";
+import { saveRunAsTest } from "@/lib/actions/tests";
 import { hasRole } from "@/lib/auth/roles";
 import { getScope, scopeAllows } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
@@ -16,7 +18,9 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const { run, steps } = found;
   const total = run.startedAt && run.finishedAt ? run.finishedAt.getTime() - run.startedAt.getTime() : null;
   const stepTotal = Math.max(1, steps.reduce((sum, step) => sum + (step.durationMs ?? 0), 0));
-  const finished = run.status === "succeeded" || run.status === "failed";
+  const finished = run.status === "succeeded" || run.status === "failed" || run.status === "cancelled";
+  const active = run.status === "queued" || run.status === "running" || run.status === "waiting";
+  const stopping = run.status === "running" && run.cancelRequestedAt != null;
   const starts = steps.map((_, index) => steps.slice(0, index).reduce((sum, step) => sum + (step.durationMs ?? 0), 0));
 
   return (
@@ -35,6 +39,26 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <Link href={`/workflows/${id}`} className="btn">
               Open workflow
             </Link>
+            {active && hasRole(user.role, "operator") ? (
+              stopping ? (
+                <button type="button" className="btn" disabled>
+                  Stopping after this step…
+                </button>
+              ) : (
+                <form action={cancelRun.bind(null, id, run.id)}>
+                  <ConfirmButton message="Cancel this run? Steps that already ran are not undone." className="btn btn-danger">
+                    Cancel run
+                  </ConfirmButton>
+                </form>
+              )
+            ) : null}
+            {(run.status === "succeeded" || run.status === "failed") && hasRole(user.role, "editor") ? (
+              <form action={saveRunAsTest.bind(null, id, run.id)}>
+                <button type="submit" className="btn" title="Keep this run's input and step outputs, to replay after you change the workflow">
+                  Save as test
+                </button>
+              </form>
+            ) : null}
             {finished && hasRole(user.role, "operator") && steps.some((step) => step.status === "failed") ? (
               <form action={retryFromStep.bind(null, id, run.id, steps.find((step) => step.status === "failed")?.stepKey ?? "")}>
                 <button type="submit" className="btn">
@@ -75,6 +99,21 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           </div>
         </dl>
 
+        {run.deadLetterAt ? (
+          <div className="notice notice-bad flex flex-wrap items-center justify-between gap-2">
+            <span>
+              In the dead-letter queue: this run still failed after {run.attempt} {run.attempt === 1 ? "attempt" : "attempts"}. Fix the cause, then run it again or dismiss it.
+            </span>
+            {hasRole(user.role, "operator") ? (
+              <form action={dismissDeadLetter.bind(null, id, run.id)}>
+                <button type="submit" className="btn btn-sm">
+                  Dismiss
+                </button>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
+        {run.attempt > 1 && !run.deadLetterAt ? <p className="hint">Attempt {run.attempt}, started automatically after an earlier attempt failed.</p> : null}
         {run.error ? <p className="notice notice-bad font-mono text-xs">{run.error}</p> : null}
         {steps.length === 0 && run.status !== "failed" ? (
           <p className="notice border-line bg-surface text-muted">

@@ -120,6 +120,15 @@ export const workflows = pgTable("workflows", {
   webhookHeader: text("webhook_header").notNull().default(""),
   errorWorkflowId: uuid("error_workflow_id"),
   minutesSaved: integer("minutes_saved").notNull().default(0),
+  retryAttempts: integer("retry_attempts").notNull().default(0),
+  retryDelaySeconds: integer("retry_delay_seconds").notNull().default(60),
+  publishedVersion: integer("published_version").notNull().default(0),
+  publishedSteps: jsonb("published_steps"),
+  publishedEdges: jsonb("published_edges"),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  publishedBy: text("published_by").notNull().default(""),
+  inputs: jsonb("inputs").notNull().default([]),
+  outputs: jsonb("outputs").notNull().default([]),
   lastFiredAt: timestamp("last_fired_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -170,8 +179,56 @@ export const workflowVersions = pgTable("workflow_versions", {
     .notNull()
     .references(() => workflows.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  number: integer("number").notNull().default(0),
   snapshot: jsonb("snapshot").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const workflowTests = pgTable("workflow_tests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workflowId: uuid("workflow_id")
+    .notNull()
+    .references(() => workflows.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  triggerPayload: jsonb("trigger_payload").notNull().default({}),
+  // Every step's output in the saved run; steps that reach outside replay from these.
+  recorded: jsonb("recorded").notNull().default({}),
+  // The tenant whose run this came from; its outputs may hold that customer's data.
+  tenantId: uuid("tenant_id"),
+  expectedStatus: text("expected_status").notNull().default("succeeded"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastPassed: boolean("last_passed"),
+  lastResult: jsonb("last_result"),
+});
+
+export const alertRoutes = pgTable("alert_routes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  position: integer("position").notNull().default(0),
+  name: text("name").notNull(),
+  // An expression read from the alert, such as {{trigger.body.severity}}, compared with value.
+  field: text("field").notNull().default(""),
+  op: text("op").notNull().default("equals"),
+  value: text("value").notNull().default(""),
+  workflowId: uuid("workflow_id")
+    .notNull()
+    .references(() => workflows.id, { onDelete: "cascade" }),
+  // Where the alert names the customer, matched against tenant slugs and names.
+  tenantField: text("tenant_field").notNull().default(""),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const alertEvents = pgTable("alert_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  source: text("source").notNull().default(""),
+  payload: jsonb("payload").notNull().default({}),
+  routeId: uuid("route_id"),
+  routeName: text("route_name").notNull().default(""),
+  tenantId: uuid("tenant_id"),
+  runIds: jsonb("run_ids").notNull().default([]),
+  note: text("note").notNull().default(""),
 });
 
 export const credentials = pgTable("credentials", {
@@ -200,6 +257,13 @@ export const runs = pgTable("runs", {
   tenantId: uuid("tenant_id"),
   startStep: text("start_step"),
   seed: jsonb("seed"),
+  minutesSaved: integer("minutes_saved").notNull().default(0),
+  cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+  cancelledBy: text("cancelled_by").notNull().default(""),
+  attempt: integer("attempt").notNull().default(1),
+  runAfter: timestamp("run_after", { withTimezone: true }),
+  deadLetterAt: timestamp("dead_letter_at", { withTimezone: true }),
+  useDraft: boolean("use_draft").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -226,6 +290,9 @@ export const tenants = pgTable("tenants", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   parentId: uuid("parent_id"),
+  reportSchedule: text("report_schedule").notNull().default("off"),
+  reportRecipients: text("report_recipients").notNull().default(""),
+  reportLastSentAt: timestamp("report_last_sent_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -293,6 +360,8 @@ export const approvals = pgTable("approvals", {
   status: text("status").notNull().default("pending"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decidedBy: text("decided_by").notNull().default(""),
+  payload: jsonb("payload"),
 });
 
 export const rateLimits = pgTable("rate_limits", {

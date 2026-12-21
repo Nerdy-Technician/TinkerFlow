@@ -40,7 +40,21 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader title="Workflows" description="Runs wait in the queue until the worker is up." actions={newButton} />
+      <PageHeader
+        title="Workflows"
+        description="Build, run and organise your automations."
+        actions={
+          <>
+            <Link href="/workflows/bundles" className="btn">
+              Bundles
+            </Link>
+            <Link href="/workflows/draft" className="btn">
+              Draft with AI
+            </Link>
+            {newButton}
+          </>
+        }
+      />
       <PageBody className="grid content-start gap-5">
         <Notices error={error} notice={notice} />
         {summaries.length === 0 ? (

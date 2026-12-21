@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 // The branded two-column frame shared by the sign-in page and the first-run wizard.
 export function AuthShell({ children }: { children: ReactNode }) {
@@ -14,23 +14,12 @@ export function AuthShell({ children }: { children: ReactNode }) {
         />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/wordmark-white.svg" alt="TinkerFlow" className="relative h-9 w-fit" />
-        <div className="relative mx-auto w-full max-w-md font-mono text-xs">
-          <FlowNode kicker="TRIGGER" title="webhook" detail="POST /api/webhooks/…" accent />
-          <Wire />
-          <FlowNode kicker="POST" title="createTicket" detail="Ticketing /tickets" />
-          <Wire />
-          <div className="mx-auto grid w-[70%] grid-cols-2">
-            <span className="h-6 border-t border-l border-[var(--ok)]" />
-            <span className="h-6 border-t border-r border-[var(--bad)]" />
-          </div>
-          <div className="grid grid-cols-2 gap-6">
-            <FlowNode kicker="success" title="notifyTeam" detail="Chat /messages" tone="text-[var(--ok)]" />
-            <FlowNode kicker="failure" title="pageOnCall" detail="Alerts /incidents" tone="text-[var(--bad)]" />
-          </div>
-        </div>
-        <p className="relative max-w-md text-sm text-nav-muted">Upload an OpenAPI spec, keep the credential encrypted, and wire its actions into workflows that run on your own hardware.</p>
+        <SampleRun />
+        <p className="relative max-w-sm text-sm leading-relaxed text-nav-muted">
+          Build workflows from the APIs your team already uses, and run them on your own hardware.
+        </p>
       </section>
-      <section className="flex items-center justify-center px-6 py-16">
+      <section className="flex items-center justify-center px-6 py-16 lg:px-12">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-2 lg:hidden">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -45,18 +34,66 @@ export function AuthShell({ children }: { children: ReactNode }) {
   );
 }
 
-function FlowNode({ kicker, title, detail, accent, tone }: { kicker: string; title: string; detail: string; accent?: boolean; tone?: string }) {
+// A sample workflow that plays one run on load: the trigger fires, the ticket step succeeds,
+// the success branch lights up and the failure branch is skipped. It then holds still.
+function SampleRun() {
   return (
-    <div className={`rounded-lg border bg-white/[0.03] backdrop-blur-sm ${accent ? "border-[var(--ember)] shadow-[0_0_0_3px_rgb(255_98_36/0.15)]" : "border-nav-line"}`}>
-      <p className={`border-b border-nav-line px-3 py-1.5 text-[10px] tracking-[0.09em] uppercase ${accent ? "text-[var(--ember)]" : (tone ?? "text-nav-muted")}`}>{kicker}</p>
-      <div className="px-3 py-2">
-        <p className="text-[13px] text-nav-ink">{title}</p>
-        <p className="mt-0.5 truncate text-[11px] text-nav-muted">{detail}</p>
+    <div className="relative mx-auto w-full max-w-md" aria-hidden>
+      <FlowNode label="Webhook trigger" title="webhook" detail="POST /api/webhooks/…" status="Received" at={0.3} tone="ember" />
+      <Wire at={0.6} />
+      <FlowNode label="Create ticket" title="createTicket" detail="Ticketing /tickets" status="Succeeded in 214 ms" at={1.1} tone="ok" />
+      <Wire at={1.4} />
+      <div className="mx-auto grid w-[70%] grid-cols-2">
+        <span className="auth-branch relative h-6 border-t border-l border-nav-line" style={delay(1.7)} />
+        <span className="h-6 border-t border-r border-nav-line" />
+      </div>
+      <div className="grid grid-cols-2 gap-6">
+        <FlowNode label="On success" title="notifyTeam" detail="Chat /messages" status="Posted to #helpdesk" at={2} tone="ok" />
+        <FlowNode label="On failure" title="pageOnCall" detail="Alerts /incidents" status="Skipped" at={2} tone="skip" />
       </div>
     </div>
   );
 }
 
-function Wire() {
-  return <div className="mx-auto h-6 w-px bg-nav-muted/50" />;
+const delay = (seconds: number): CSSProperties => ({ animationDelay: `${seconds}s` });
+
+function FlowNode({
+  label,
+  title,
+  detail,
+  status,
+  at,
+  tone,
+}: {
+  label: string;
+  title: string;
+  detail: string;
+  status: string;
+  at: number;
+  tone: "ember" | "ok" | "skip";
+}) {
+  const statusColor = tone === "ember" ? "text-[var(--ember)]" : tone === "ok" ? "text-[var(--ok)]" : "text-nav-muted";
+  return (
+    <div
+      className={`rounded-lg border border-nav-line bg-white/[0.03] backdrop-blur-sm ${tone === "skip" ? "auth-skip" : `auth-node auth-node-${tone}`}`}
+      style={delay(at)}
+    >
+      <p className="border-b border-nav-line px-3 py-1.5 text-[11px] text-nav-muted">{label}</p>
+      <div className="px-3 py-2">
+        <p className="font-mono text-[13px] text-nav-ink">{title}</p>
+        <p className="mt-0.5 truncate font-mono text-[11px] text-nav-muted">{detail}</p>
+        <p className={`auth-status mt-1.5 truncate text-[11px] ${statusColor}`} style={delay(at)}>
+          {status}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Wire({ at }: { at: number }) {
+  return (
+    <div className="relative mx-auto h-6 w-px bg-nav-line">
+      <span className="auth-wire absolute inset-0 origin-top bg-[var(--ok)]" style={delay(at)} />
+    </div>
+  );
 }

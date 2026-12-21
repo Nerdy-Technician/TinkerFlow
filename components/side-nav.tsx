@@ -8,6 +8,8 @@ const groups: { label: string; links: { href: string; label: string; icon: IconN
   {
     label: "Build",
     links: [
+      { href: "/dashboard", label: "Dashboard", icon: "chart" },
+      { href: "/tasks", label: "Tasks", icon: "stamp" },
       { href: "/workflows", label: "Workflows", icon: "flow" },
       { href: "/runs", label: "Runs", icon: "history" },
       { href: "/data", label: "Data store", icon: "database" },
@@ -29,6 +31,7 @@ const groups: { label: string; links: { href: string; label: string; icon: IconN
     label: "Manage",
     links: [
       { href: "/integrations", label: "Integrations", icon: "plug" },
+      { href: "/alerts", label: "Alert inbox", icon: "bolt" },
       { href: "/credentials", label: "Credentials", icon: "key" },
       { href: "/settings", label: "Settings", icon: "gear" },
     ],
@@ -40,7 +43,7 @@ export function isEditorPath(pathname: string) {
   return /^\/workflows\/(?!$)[^/]+$/.test(pathname);
 }
 
-export function SideNav({ compact = false }: { compact?: boolean }) {
+export function SideNav({ compact = false, badges = {} }: { compact?: boolean; badges?: Record<string, number> }) {
   const pathname = usePathname();
   if (compact) {
     return (
@@ -54,9 +57,10 @@ export function SideNav({ compact = false }: { compact?: boolean }) {
               title={link.label}
               aria-label={link.label}
               aria-current={active ? "page" : undefined}
-              className={`flex h-9 w-9 items-center justify-center rounded-md ${active ? "bg-white/8 text-ember" : "text-nav-muted hover:bg-white/5 hover:text-nav-ink"}`}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-md ${active ? "bg-white/8 text-ember" : "text-nav-muted hover:bg-white/5 hover:text-nav-ink"}`}
             >
               <Icon name={link.icon} className="h-4 w-4" />
+              {badges[link.href] ? <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-ember" aria-label={`${badges[link.href]} waiting`} /> : null}
             </Link>
           );
         })}
@@ -81,6 +85,7 @@ export function SideNav({ compact = false }: { compact?: boolean }) {
             {active ? <span className="absolute top-1.5 bottom-1.5 -left-2 w-0.5 rounded-r bg-ember" /> : null}
             <Icon name={link.icon} className={`h-4 w-4 ${active ? "text-ember" : ""}`} />
             {link.label}
+            {badges[link.href] ? <span className="ml-auto rounded-full bg-ember px-1.5 font-mono text-[10px] leading-4 font-medium text-white">{badges[link.href]}</span> : null}
           </Link>
         );
           })}

@@ -9,6 +9,8 @@ import { signOut } from "@/lib/auth/config";
 import { hasRole, roleLabels } from "@/lib/auth/roles";
 import { currentUser, hasTwoFactor } from "@/lib/auth/session";
 import { workerHealth } from "@/lib/runs/health";
+import { getScope } from "@/lib/auth/scope";
+import { countPendingTasks } from "@/lib/tasks/queries";
 import { getSettings } from "@/lib/settings/store";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -16,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { instanceName, setupComplete, requireTwoFactor } = await getSettings();
   const inSetup = (await headers()).get("x-pathname")?.startsWith("/setup") ?? false;
   const health = await workerHealth();
+  const waiting = await countPendingTasks(await getScope(user));
   const healthHref = hasRole(user.role, "admin") ? "/settings/system" : "/runs";
   const mustEnrol = requireTwoFactor && user.authSource === "local" && user.hasPassword && !(await hasTwoFactor(user.id));
 
@@ -23,6 +26,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="flex h-dvh overflow-hidden bg-bg text-ink">
       <AppSidebar
         instanceName={instanceName}
+        badges={{ "/tasks": waiting }}
         status={{ full: <WorkerStatus health={health} href={healthHref} />, compact: <WorkerStatus health={health} href={healthHref} compact /> }}
         account={
           <form

@@ -18,6 +18,8 @@ export type InstanceSettings = {
   failureChannel: string;
   failureChannelUrl: string;
   gelfUrl: string;
+  alertInboxToken: string;
+  alertFallbackWorkflowId: string;
   oidcIssuer: string;
   oidcClientId: string;
   oidcClientSecretCiphertext: string;
@@ -46,6 +48,8 @@ export const defaultSettings: InstanceSettings = {
   failureChannel: "",
   failureChannelUrl: "",
   gelfUrl: "",
+  alertInboxToken: "",
+  alertFallbackWorkflowId: "",
   oidcIssuer: "",
   oidcClientId: "",
   oidcClientSecretCiphertext: "",
@@ -74,9 +78,11 @@ export function parseSettings(raw: unknown): InstanceSettings {
     aiModel: shortText(value.aiModel, 80),
     failureNotifyEmail: emailOrBlank(value.failureNotifyEmail),
     failureNotifyCredentialId: shortText(value.failureNotifyCredentialId, 80),
-    failureChannel: ["webhook", "ntfy", "gotify", "discord"].includes(String(value.failureChannel)) ? String(value.failureChannel) : "",
+    failureChannel: ["webhook", "ntfy", "gotify", "discord", "slack", "teams", "telegram"].includes(String(value.failureChannel)) ? String(value.failureChannel) : "",
     failureChannelUrl: looseHttp(value.failureChannelUrl),
     gelfUrl: gelfTarget(value.gelfUrl),
+    alertInboxToken: typeof value.alertInboxToken === "string" && /^[A-Za-z0-9_-]{20,80}$/.test(value.alertInboxToken) ? value.alertInboxToken : "",
+    alertFallbackWorkflowId: shortText(value.alertFallbackWorkflowId, 80),
     oidcIssuer: httpUrl(value.oidcIssuer, true),
     oidcClientId: shortText(value.oidcClientId, 200),
     oidcClientSecretCiphertext: shortText(value.oidcClientSecretCiphertext, 4000),

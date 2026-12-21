@@ -56,8 +56,8 @@ export default async function GeneralSettingsPage({ searchParams }: { searchPara
               <label htmlFor="ai-model" className="label">
                 AI model
               </label>
-              <input id="ai-model" name="aiModel" defaultValue={settings.aiModel} placeholder={process.env.AI_MODEL || "claude-haiku-4-5"} className="field font-mono" />
-              <p className="hint">Blank uses AI_MODEL, then Claude Haiku. A step can still name its own model. The key is ANTHROPIC_API_KEY or an AI credential.</p>
+              <input id="ai-model" name="aiModel" defaultValue={settings.aiModel} placeholder={process.env.AI_MODEL || "claude-opus-5-5"} className="field font-mono" />
+              <p className="hint">Blank uses AI_MODEL, then Claude Opus 5.5. A step can still name its own model, or call an OpenAI-compatible endpoint such as LocalAI. The key is ANTHROPIC_API_KEY or an AI credential.</p>
             </div>
             <div className="grid gap-1.5">
               <label htmlFor="failure-email" className="label">
@@ -89,6 +89,9 @@ export default async function GeneralSettingsPage({ searchParams }: { searchPara
                 <option value="ntfy">ntfy</option>
                 <option value="gotify">Gotify</option>
                 <option value="discord">Discord</option>
+                <option value="slack">Slack</option>
+                <option value="teams">Microsoft Teams</option>
+                <option value="telegram">Telegram</option>
               </select>
             </div>
             <div className="grid gap-1.5">
@@ -96,7 +99,7 @@ export default async function GeneralSettingsPage({ searchParams }: { searchPara
                 Notification URL
               </label>
               <input id="failure-url" name="failureChannelUrl" defaultValue={settings.failureChannelUrl} placeholder="https://ntfy.sh/tinkerflow" className="field font-mono" />
-              <p className="hint">ntfy topic URL, Discord webhook, Gotify message URL with ?token=, or any JSON webhook.</p>
+              <p className="hint">A Slack, Teams or Discord incoming webhook, an ntfy topic URL, a Gotify message URL with ?token=, a Telegram sendMessage URL with ?chat_id=, or any JSON webhook. Alerts link to the failed run.</p>
             </div>
             <div className="grid gap-1.5 sm:col-span-2">
               <label htmlFor="gelf-url" className="label">

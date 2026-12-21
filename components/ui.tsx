@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 const iconPaths = {
+  chart: "M2.5 13.5h11M4.5 11V8M8 11V4.5M11.5 11V6.5",
   flow: "M3 3.5h4v3H3zM9 9.5h4v3H9zM5 6.5v2.5a1 1 0 0 0 1 1h3",
   apps: "M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z",
   plus: "M8 3v10M3 8h10",
@@ -102,6 +103,8 @@ const statusStyles: Record<string, { dot: string; text: string }> = {
   running: { dot: "bg-warn pulse-dot", text: "text-warn" },
   queued: { dot: "bg-muted", text: "text-muted" },
   skipped: { dot: "bg-line-strong", text: "text-muted" },
+  waiting: { dot: "bg-warn", text: "text-warn" },
+  cancelled: { dot: "bg-line-strong", text: "text-muted" },
 };
 
 export function StatusBadge({ status, className = "" }: { status: string; className?: string }) {

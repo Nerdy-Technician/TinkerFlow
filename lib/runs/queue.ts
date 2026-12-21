@@ -2,7 +2,14 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { runs, tenantMembers, tenants, users, workflows } from "../db/schema";
 
-export async function insertRunsForWorkflow(workflowId: string, payload: { body?: unknown }, source = "", userId?: string, onlyTenantId?: string) {
+export async function insertRunsForWorkflow(
+  workflowId: string,
+  payload: { body?: unknown },
+  source = "",
+  userId?: string,
+  onlyTenantId?: string,
+  options: { useDraft?: boolean } = {},
+) {
   const db = getDb();
   const [workflow] = await db.select().from(workflows).where(eq(workflows.id, workflowId));
   if (!workflow) return [];
@@ -17,7 +24,7 @@ export async function insertRunsForWorkflow(workflowId: string, payload: { body?
     const body = withTenant(payload.body, tenant);
     const [run] = await db
       .insert(runs)
-      .values({ workflowId, status: "queued", source, startedBy: starter?.email ?? "", tenantId: tenant?.id ?? null, triggerPayload: { body } })
+      .values({ workflowId, status: "queued", source, startedBy: starter?.email ?? "", tenantId: tenant?.id ?? null, triggerPayload: { body }, useDraft: options.useDraft === true })
       .returning();
     if (run) created.push(run);
   }

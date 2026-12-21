@@ -15,11 +15,13 @@ import { actionKeyBase, keyIsAutomatic, uniqueStepKey } from "@/lib/workflows/st
 import { variableSuggestions } from "@/lib/workflows/inputs";
 import { stepKinds, type FormAccess, type FormField, type FormOptions } from "@/lib/workflows/types";
 import type { EdgeDraft, EdgeOutcome, OperationChoice, StepDraft, TriggerType, WorkflowDraft } from "@/lib/workflows/types";
+import { hasChanges, type DraftChanges } from "@/lib/workflows/publish";
 import { ActionSelect } from "./action-select";
 import { FormDesigner, FormFieldInspector, FormSettingsInspector } from "./form-designer";
 import { AppMark } from "./app-mark";
 import { builtinConfig, builtinLabels, builtinMarks, BuiltinMark, triggerIcons, triggerLabel, type BuiltinKind } from "./editor/catalog";
 import { DebugPanel } from "./editor/debug-panel";
+import { InputsEditor, OutputsEditor, WorkflowCallFields, type CallableWorkflow } from "./editor/workflow-io";
 import { LeftPanel } from "./editor/left-panel";
 import { FlowCanvas, type CanvasSelection, type DragPayload, type FitOptions } from "./flow-canvas";
 import { StepInputs } from "./step-inputs";
@@ -54,6 +56,7 @@ export function WorkflowEditor({
   webhookUrl,
   runs = [],
   runAction,
+  publish,
   duplicateAction,
   deleteAction,
   variableNames = [],
@@ -69,10 +72,11 @@ export function WorkflowEditor({
   workflow: WorkflowDraft;
   operations: OperationChoice[];
   credentials?: { id: string; name: string; authType?: string; integrationId: string | null }[];
-  versions?: { id: string; name: string; createdAt: string; steps: { stepKey: string; kind: string }[] }[];
+  versions?: { id: string; name: string; number?: number; createdAt: string; steps: { stepKey: string; kind: string }[] }[];
+  publish?: { action?: (formData: FormData) => void | Promise<void>; version: number; publishedAt: string | null; publishedBy: string; changes: DraftChanges | null };
   tenants?: { id: string; name: string }[];
   people?: { label: string; value: string }[];
-  workflowChoices?: { id: string; name: string; triggerType: string }[];
+  workflowChoices?: CallableWorkflow[];
   pools?: { name: string; online: number }[];
   notifications?: { email: boolean; channel: boolean };
   webhookUrl?: string;
@@ -114,6 +118,10 @@ export function WorkflowEditor({
   const [webhookHeader, setWebhookHeader] = useState(workflow.webhookHeader ?? "");
   const [errorWorkflowId, setErrorWorkflowId] = useState(workflow.errorWorkflowId ?? "");
   const [minutesSaved, setMinutesSaved] = useState(String(workflow.minutesSaved ?? 0));
+  const [retryAttempts, setRetryAttempts] = useState(String(workflow.retryAttempts ?? 0));
+  const [retryDelaySeconds, setRetryDelaySeconds] = useState(String(workflow.retryDelaySeconds ?? 60));
+  const [inputs, setInputs] = useState(workflow.inputs ?? []);
+  const [outputs, setOutputs] = useState(workflow.outputs ?? []);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [webhookAdvanced, setWebhookAdvanced] = useState((workflow.webhookResponse ?? "immediate") !== "immediate" || (workflow.webhookVerify ?? "path") !== "path");
   const [compareId, setCompareId] = useState<string | null>(null);
@@ -246,6 +254,13 @@ export function WorkflowEditor({
     addStep({ stepKey: nextKey(kind), kind, operationId: "", credentialId: "", config: builtinConfig[kind], inputTemplate: "{}", retries: 0, timeoutMs: 30000, x, y }, from);
   }
 
+  function addWorkflowCall(target: CallableWorkflow) {
+    const { from, x, y } = placeNew();
+    const config = JSON.stringify({ workflowId: target.id, input: Object.fromEntries((target.inputs ?? []).map((field) => [field.name, ""])) }, null, 2);
+    const base = target.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "workflow";
+    addStep({ stepKey: nextKey(base), kind: "workflow", operationId: "", credentialId: "", config, inputTemplate: "{}", retries: 0, timeoutMs: 30000, x, y }, from);
+  }
+
   function dropOnCanvas(payload: DragPayload, position: { x: number; y: number }) {
     if (payload.kind === "action") {
       const operation = operations.find((item) => item.id === payload.operationId);
@@ -358,6 +373,11 @@ export function WorkflowEditor({
   }
 
   const selectedStep = selection.kind === "step" ? steps[selection.index] : undefined;
+  const previewScope = {
+    trigger: { body: readSample(sampleBody) },
+    steps: Object.fromEntries(Object.entries(pinnedSamples(steps, steps.map((step) => step.stepKey))).map(([key, json]) => [key, { json }])),
+    vars: Object.fromEntries(variableNames.map((name) => [name, `‹${name}›`])),
+  };
   const selectedOperation = operations.find((operation) => operation.id === selectedStep?.operationId);
   const checklist = productionChecklist({
     stepCount: steps.length,
@@ -421,6 +441,10 @@ export function WorkflowEditor({
           webhookHeader,
           errorWorkflowId,
           minutesSaved: Number(minutesSaved) || 0,
+          retryAttempts: Number(retryAttempts) || 0,
+          retryDelaySeconds: Number(retryDelaySeconds) || 60,
+          inputs,
+          outputs,
           steps,
           edges,
         });
@@ -438,6 +462,9 @@ export function WorkflowEditor({
           readOnly={readOnly}
           onAction={addOperation}
           onBuiltin={addBuiltin}
+          workflows={workflowChoices}
+          onWorkflow={addWorkflowCall}
+          previewScope={previewScope}
           onTrigger={(next) => {
             setTrigger(next);
             setSelection({ kind: "trigger" });
@@ -728,11 +755,23 @@ export function WorkflowEditor({
             className="field !h-9 w-56 font-mono !text-xs"
           />
           {readOnly ? null : (
-            <button type="submit" className="btn btn-sm !h-9 gap-1.5" disabled={saving} title="Save (Ctrl+S)">
+            <button type="submit" className="btn btn-sm !h-9 gap-1.5" disabled={saving} title="Save the draft (Ctrl+S)">
               <Icon name="save" className="h-4 w-4" />
               {saving ? "Saving…" : "Save"}
             </button>
           )}
+          {publish?.action && workflow.id ? (
+            <button
+              formAction={publish.action}
+              formNoValidate
+              className="btn btn-sm !h-9"
+              disabled={saving || canUndo || (publish.changes !== null && !hasChanges(publish.changes))}
+              title={canUndo ? "Save your changes first, then publish" : "Make the saved draft the version triggers run"}
+            >
+              Publish
+            </button>
+          ) : null}
+          {publish && workflow.id ? <PublishStatus publish={publish} unsaved={canUndo} /> : null}
           <span className="mx-1 h-6 w-px bg-line" />
           <ToolButton icon="undo" label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={doUndo} />
           <ToolButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={doRedo} />
@@ -756,7 +795,7 @@ export function WorkflowEditor({
                       <div key={version.id} className="grid gap-1">
                         <div className="flex items-center gap-1">
                           <button type="button" className="btn btn-ghost btn-sm min-w-0 flex-1 justify-between" onClick={() => setCompareId(compareId === version.id ? null : version.id)}>
-                            <span className="truncate">{version.name}</span>
+                            <span className={`truncate ${version.number ? "font-semibold text-ok" : ""}`}>{version.name}</span>
                             <span className="text-muted">{version.createdAt}</span>
                           </button>
                           <button type="button" className="btn btn-sm" onClick={() => restoreWorkflowVersion(version.id)}>
@@ -787,6 +826,7 @@ export function WorkflowEditor({
               field={formFields[formFocus]}
               fields={formFields}
               operations={operations}
+              workflows={workflowChoices}
               onChange={(patch) => setFormFields(formFields.map((item, index) => (index === formFocus ? { ...item, ...patch } : item)))}
               onRemove={() => {
                 setFormFields(formFields.filter((_, index) => index !== formFocus));
@@ -1000,6 +1040,47 @@ export function WorkflowEditor({
                 <input id="minutes-saved" type="number" min={0} max={10080} className="field font-mono" value={minutesSaved} onChange={(event) => setMinutesSaved(event.target.value)} />
                 <p className="hint">How long this takes by hand. Counted for each successful run.</p>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <label htmlFor="retry-attempts" className="label">
+                    Retry failed runs
+                  </label>
+                  <select id="retry-attempts" className="field" value={retryAttempts} onChange={(event) => setRetryAttempts(event.target.value)}>
+                    <option value="0">Never</option>
+                    {[1, 2, 3, 4, 5].map((count) => (
+                      <option key={count} value={count}>
+                        {count} {count === 1 ? "time" : "times"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1.5">
+                  <label htmlFor="retry-delay" className="label">
+                    First retry after
+                  </label>
+                  <select id="retry-delay" className="field" value={retryDelaySeconds} onChange={(event) => setRetryDelaySeconds(event.target.value)} disabled={retryAttempts === "0"}>
+                    {[
+                      [30, "30 seconds"],
+                      [60, "1 minute"],
+                      [300, "5 minutes"],
+                      [900, "15 minutes"],
+                      [3600, "1 hour"],
+                    ].map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="hint col-span-2">
+                  Runs the whole workflow again, waiting twice as long each time. Error workflows and alerts wait for the last attempt, and a run that still fails goes to the dead-letter queue on the Runs page.
+                </p>
+              </div>
+              <div className="grid gap-3 border-t border-line pt-3">
+                <InputsEditor inputs={inputs} onChange={setInputs} disabled={readOnly} />
+                <OutputsEditor outputs={outputs} onChange={setOutputs} disabled={readOnly} />
+                <p className="hint">Other workflows call this one with a Sub-workflow step and get a form for these inputs. The API checks them too. Once declared, the workflow also shows under Your workflows in the palette.</p>
+              </div>
               <AdvancedToggle
                 open={showAdvanced}
                 onToggle={() => setShowAdvanced(!showAdvanced)}
@@ -1179,12 +1260,17 @@ export function WorkflowEditor({
                 onChange={(config) => updateStep(selection.index, { config })}
               />
                   ) : selectedStep.kind !== "action" ? (
+              <div className="grid gap-3">
+                {selectedStep.kind === "workflow" ? (
+                  <WorkflowCallFields config={selectedStep.config} workflows={workflowChoices} disabled={readOnly} onChange={(config) => updateStep(selection.index, { config })} />
+                ) : null}
               <div className="grid gap-1.5">
                 <label htmlFor="step-config" className="label">
                   {builtinLabels[selectedStep.kind]} settings
                 </label>
                 <textarea id="step-config" className="field min-h-40 font-mono text-xs" value={selectedStep.config} onChange={(event) => updateStep(selection.index, { config: event.target.value })} />
                 <p className="hint">Loop outputs are each and done. Switch outputs are the case names, plus default. Code returns a value. JavaScript can say return input. Python assigns result.</p>
+              </div>
               </div>
                   ) : null}
                   {selectedStep.kind === "action" ? (
@@ -1689,3 +1775,45 @@ function portFor(step?: StepDraft) {
   return "";
 }
 
+
+// Which version triggers run, and what the saved draft changes since then. Kept to one short line
+// so the toolbar fits beside an open step panel; the details are in the tooltip.
+function PublishStatus({ publish, unsaved }: { publish: { version: number; publishedAt: string | null; publishedBy: string; changes: DraftChanges | null }; unsaved: boolean }) {
+  if (publish.version === 0) {
+    return (
+      <span className="px-1 text-[11px] whitespace-nowrap text-muted" title="Until the first publish, triggers run whatever was saved last.">
+        Not published
+      </span>
+    );
+  }
+  const changes = publish.changes;
+  const parts = changes
+    ? [
+        changes.added.length ? `${changes.added.length} added` : null,
+        changes.changed.length ? `${changes.changed.length} changed` : null,
+        changes.removed.length ? `${changes.removed.length} removed` : null,
+        changes.links ? `${changes.links} ${changes.links === 1 ? "link" : "links"}` : null,
+      ].filter(Boolean)
+    : [];
+  const detail = changes ? [...changes.added.map((key) => `+ ${key}`), ...changes.changed.map((key) => `~ ${key}`), ...changes.removed.map((key) => `− ${key}`)].join("\n") : "";
+  const summary = unsaved ? "Unsaved edits" : parts.length ? `Draft: ${parts.join(", ")}` : "Draft matches what's live";
+  const pending = unsaved || parts.length > 0;
+  return (
+    <span
+      className="flex items-center gap-1.5 px-1 text-[11px] whitespace-nowrap"
+      title={`v${publish.version} published${publish.publishedBy ? ` by ${publish.publishedBy}` : ""}${publish.publishedAt ? `, ${publish.publishedAt}` : ""}\n${summary}${detail ? `\n\n${detail}` : ""}`}
+    >
+      <span className="font-medium text-ok">v{publish.version} live</span>
+      {pending ? <span className="h-1.5 w-1.5 rounded-full bg-warn" aria-label={summary} /> : null}
+      <span className="hidden text-muted 2xl:inline">{summary}</span>
+    </span>
+  );
+}
+
+function readSample(text: string): unknown {
+  try {
+    return text.trim() ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}

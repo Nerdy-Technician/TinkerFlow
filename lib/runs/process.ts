@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { openSecret, sealSecret, toRunAuth, withTokens, type AuthConfig } from "../credentials/store";
 import { getDb, getSql } from "../db/client";
 import { approvals, credentials, integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflows } from "../db/schema";
-import { completeAi } from "../runner/ai";
+import { completeAi, DEFAULT_AI_MODEL } from "../runner/ai";
+import { runAgent, toolName, type AgentTool, type ProposedCall } from "../runner/agent";
 import { executeRun, type RunEdge, type RunResult } from "../runner/execute";
 import { fetchUnseenMail } from "../runner/imap";
 import { isCronDue } from "../runner/schedule";
@@ -22,7 +23,9 @@ import { resolveRefs } from "../secrets/refs";
 import { credentialUses } from "./credential-uses";
 import { overlayTenantVariables } from "../variables/tenant";
 import { sendGelf } from "./gelf";
-import { sendFailureChannel } from "./notify";
+import { retryPlan } from "./retry";
+import { renderTemplate } from "../runner/template";
+import { applyInputs, parseInputs, parseOutputs } from "../workflows/io";
 import { insertRunsForWorkflow } from "./queue";
 import { errorTargets } from "./error-targets";
 
@@ -34,6 +37,7 @@ export async function claimNextRunId(labels = parseWorkerLabels(process.env.WORK
       SELECT r.id FROM runs r
       JOIN workflows w ON w.id = r.workflow_id
       WHERE r.status = 'queued'
+        AND (r.run_after IS NULL OR r.run_after <= now())
         AND (
           w.max_concurrent = 0
           OR (
@@ -80,6 +84,155 @@ export async function claimNextRunId(labels = parseWorkerLabels(process.env.WORK
   });
 }
 
+// Runs a workflow straight away and returns what a caller would get, for filling a form's choices.
+export function runWorkflowInline(workflowId: string, input: unknown): Promise<unknown> {
+  return callWorkflow(workflowId, input, 0);
+}
+
+// Runs another workflow inline. Declared inputs are checked first; declared outputs are what the
+// caller gets back, otherwise every step's output keyed by step.
+async function callWorkflow(workflowId: string, input: unknown, depth: number): Promise<unknown> {
+  const [child] = await getDb().select({ name: workflows.name, inputs: workflows.inputs, outputs: workflows.outputs }).from(workflows).where(eq(workflows.id, workflowId));
+  if (!child) throw new Error("The sub-workflow no longer exists.");
+  const applied = applyInputs(parseInputs(child.inputs), input);
+  if (!applied.ok) throw new Error(`${child.name}: ${applied.error}`);
+  const result = await executeWorkflow(workflowId, { body: applied.value }, depth);
+  if (result.status === "failed") throw new Error(result.error ?? "The workflow failed.");
+  const byStep = Object.fromEntries(result.steps.map((step) => [step.key, step.json]));
+  const outputs = parseOutputs(child.outputs);
+  if (outputs.length === 0) return byStep;
+  const context = { trigger: { body: applied.value }, steps: Object.fromEntries(Object.entries(byStep).map(([key, json]) => [key, { json }])), vars: {} };
+  return Object.fromEntries(outputs.map((output) => [output.name, renderTemplate(output.value, context)]));
+}
+
+// The actions an agent step may use: listed ones ("App name/operationId"), plus the curated
+// (labelled) actions of whole apps it names. Capped so the tool list stays readable.
+async function agentTools(config: Record<string, unknown>): Promise<AgentTool[]> {
+  const listed = Array.isArray(config.tools) ? config.tools.map(String) : [];
+  const apps = Array.isArray(config.apps) ? config.apps.map((app) => String(app).toLowerCase()) : [];
+  const rows = await getDb()
+    .select({ id: operations.id, operationId: operations.operationId, method: operations.method, path: operations.path, label: operations.label, summary: operations.summary, parameters: operations.parameters, app: integrations.name })
+    .from(operations)
+    .innerJoin(integrations, eq(operations.integrationId, integrations.id))
+    .where(eq(operations.hidden, false));
+  const chosen = rows.filter((row) => listed.some((item) => item.toLowerCase() === `${row.app}/${row.operationId}`.toLowerCase()) || (apps.includes(row.app.toLowerCase()) && row.label));
+  return chosen.slice(0, 40).map((row, index) => ({
+    ref: row.id,
+    name: toolName(index, row.operationId),
+    label: `${row.app}: ${row.label || row.summary || row.operationId}`,
+    method: row.method,
+    path: row.path,
+    parameters: Array.isArray(row.parameters) ? row.parameters.map((parameter) => String((parameter as { name?: unknown }).name ?? "")).filter(Boolean) : [],
+  }));
+}
+
+// Makes one call to an installed action with the same credentials a workflow step would get,
+// including the tenant's own credential when the run is for a tenant.
+async function callActionOnce(operationId: string, input: Record<string, unknown>, tenantId: string | null): Promise<{ ok: boolean; result: unknown }> {
+  const db = getDb();
+  const [row] = await db
+    .select({ method: operations.method, path: operations.path, integrationId: integrations.id, baseUrl: integrations.baseUrl, allowPrivateNetwork: integrations.allowPrivateNetwork, ratePerSecond: integrations.ratePerSecond, authType: integrations.authType, authConfig: integrations.authConfig, secretCiphertext: integrations.secretCiphertext })
+    .from(operations)
+    .innerJoin(integrations, eq(operations.integrationId, integrations.id))
+    .where(eq(operations.id, operationId));
+  if (!row) return { ok: false, result: "That action is no longer installed." };
+  const [tenantCredential] = tenantId ? await db.select().from(credentials).where(and(eq(credentials.tenantId, tenantId), eq(credentials.integrationId, row.integrationId))) : [];
+  const secret = await resolveRefs(openSecret(tenantCredential?.secretCiphertext ?? row.secretCiphertext));
+  const result = await executeRun({
+    trigger: { body: {} },
+    fetch,
+    secretValues: Object.values(secret).filter((value) => typeof value === "string" && value.length >= 3),
+    steps: [
+      {
+        key: "call",
+        kind: "action",
+        method: row.method,
+        path: row.path,
+        inputTemplate: input,
+        retries: 0,
+        timeoutMs: 30_000,
+        integration: {
+          id: row.integrationId,
+          baseUrl: row.baseUrl,
+          allowPrivateNetwork: row.allowPrivateNetwork,
+          ratePerSecond: row.ratePerSecond,
+          auth: toRunAuth(tenantCredential?.authType ?? row.authType, (tenantCredential?.authConfig ?? row.authConfig ?? {}) as AuthConfig, secret),
+        },
+      },
+    ],
+  });
+  const step = result.steps[0];
+  return step?.status === "succeeded" ? { ok: true, result: step.json } : { ok: false, result: step?.error ?? result.error ?? "The call failed." };
+}
+
+type StepRow = typeof workflowSteps.$inferSelect;
+type EdgeRow = typeof workflowEdges.$inferSelect;
+
+// The steps and links a run uses: the published copy, or the saved draft for test runs from the
+// editor and for workflows that were never published.
+async function loadWorkflowGraph(workflowId: string, useDraft: boolean) {
+  const db = getDb();
+  const [workflow] = await db
+    .select({ publishedVersion: workflows.publishedVersion, publishedSteps: workflows.publishedSteps, publishedEdges: workflows.publishedEdges })
+    .from(workflows)
+    .where(eq(workflows.id, workflowId));
+  const published = !useDraft && (workflow?.publishedVersion ?? 0) > 0;
+  const stepRows = published
+    ? ((workflow?.publishedSteps ?? []) as StepRow[])
+    : await db.select().from(workflowSteps).where(eq(workflowSteps.workflowId, workflowId)).orderBy(asc(workflowSteps.position));
+  const edgeRows = published ? ((workflow?.publishedEdges ?? []) as EdgeRow[]) : await db.select().from(workflowEdges).where(eq(workflowEdges.workflowId, workflowId));
+  const operationIds = [...new Set(stepRows.map((row) => row.operationId).filter((id): id is string => Boolean(id)))];
+  const operationRows =
+    operationIds.length > 0
+      ? await db
+          .select({
+            id: operations.id,
+            method: operations.method,
+            path: operations.path,
+            integrationId: integrations.id,
+            baseUrl: integrations.baseUrl,
+            allowPrivateNetwork: integrations.allowPrivateNetwork,
+            ratePerSecond: integrations.ratePerSecond,
+            authType: integrations.authType,
+            authConfig: integrations.authConfig,
+            secretCiphertext: integrations.secretCiphertext,
+          })
+          .from(operations)
+          .leftJoin(integrations, eq(operations.integrationId, integrations.id))
+          .where(inArray(operations.id, operationIds))
+      : [];
+  const operationById = new Map(operationRows.map((row) => [row.id, row]));
+  const rows = stepRows.map((step) => {
+    const operation = step.operationId ? operationById.get(step.operationId) : undefined;
+    return {
+      stepKey: step.stepKey,
+      kind: step.kind,
+      config: step.config,
+      credentialId: step.credentialId,
+      retries: step.retries,
+      timeoutMs: step.timeoutMs,
+      continueOnError: step.continueOnError,
+      paginate: step.paginate,
+      pageStyle: step.pageStyle,
+      pageLimit: step.pageLimit,
+      pageSize: step.pageSize,
+      pageParam: step.pageParam,
+      pinned: step.pinned,
+      inputTemplate: step.inputTemplate,
+      method: operation?.method ?? null,
+      path: operation?.path ?? null,
+      integrationId: operation?.integrationId ?? null,
+      baseUrl: operation?.baseUrl ?? null,
+      allowPrivateNetwork: operation?.allowPrivateNetwork ?? null,
+      ratePerSecond: operation?.ratePerSecond ?? null,
+      authType: operation?.authType ?? null,
+      authConfig: operation?.authConfig ?? null,
+      secretCiphertext: operation?.secretCiphertext ?? null,
+    };
+  });
+  return { rows, edges: edgeRows };
+}
+
 export async function processClaimedRun(runId: string): Promise<void> {
   const db = getDb();
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
@@ -96,39 +249,8 @@ export async function processClaimedRun(runId: string): Promise<void> {
 
 async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, depth: number, runId?: string): Promise<RunResult> {
   const db = getDb();
-  const rows = await db
-    .select({
-      stepKey: workflowSteps.stepKey,
-      kind: workflowSteps.kind,
-      config: workflowSteps.config,
-      credentialId: workflowSteps.credentialId,
-      retries: workflowSteps.retries,
-      timeoutMs: workflowSteps.timeoutMs,
-      continueOnError: workflowSteps.continueOnError,
-      paginate: workflowSteps.paginate,
-      pageStyle: workflowSteps.pageStyle,
-      pageLimit: workflowSteps.pageLimit,
-      pageSize: workflowSteps.pageSize,
-      pageParam: workflowSteps.pageParam,
-      pinned: workflowSteps.pinned,
-      inputTemplate: workflowSteps.inputTemplate,
-      method: operations.method,
-      path: operations.path,
-      integrationId: integrations.id,
-      baseUrl: integrations.baseUrl,
-      allowPrivateNetwork: integrations.allowPrivateNetwork,
-      ratePerSecond: integrations.ratePerSecond,
-      authType: integrations.authType,
-      authConfig: integrations.authConfig,
-      secretCiphertext: integrations.secretCiphertext,
-    })
-    .from(workflowSteps)
-    .leftJoin(operations, eq(workflowSteps.operationId, operations.id))
-    .leftJoin(integrations, eq(operations.integrationId, integrations.id))
-    .where(eq(workflowSteps.workflowId, workflowId))
-    .orderBy(asc(workflowSteps.position));
-  const edges = await db.select().from(workflowEdges).where(eq(workflowEdges.workflowId, workflowId));
   const [runRow] = runId ? await db.select().from(runs).where(eq(runs.id, runId)) : [];
+  const { rows, edges } = await loadWorkflowGraph(workflowId, runRow?.useDraft === true);
   const credentialIds = rows
     .flatMap((row) => [row.credentialId, (row.config as { credentialId?: string } | null)?.credentialId])
     .filter((id): id is string => Boolean(id));
@@ -140,10 +262,12 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
       ? await db.select().from(credentials).where(and(eq(credentials.tenantId, runRow.tenantId), inArray(credentials.integrationId, integrationIds)))
       : [];
   const decisions: Record<string, "approved" | "rejected"> = {};
+  const proposals: Record<string, ProposedCall[]> = {};
   if (runId) {
     const decided = await db.select().from(approvals).where(eq(approvals.runId, runId));
     for (const row of decided) {
       if (row.status === "approved" || row.status === "rejected") decisions[row.stepKey] = row.status;
+      if (Array.isArray(row.payload)) proposals[row.stepKey] = row.payload as ProposedCall[];
     }
   }
   const loaded = await loadRunVariables();
@@ -179,6 +303,7 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
     for (const use of uses) await recordAudit("worker", "credential.used", use.credentialId, { runId, stepKey: use.stepKey });
   }
   return executeRun({
+    cancelled: runId ? () => cancelRequested(runId) : undefined,
     trigger,
     vars,
     secretValues,
@@ -188,6 +313,30 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
     startAt: runRow?.startStep || undefined,
     done: seed ? Object.keys(seed) : undefined,
     decisions,
+    proposals,
+    runAgent: async ({ config, goal, system }) => {
+      const settings = await getSettings();
+      const credential = credentialById.get(String(config.credentialId ?? ""));
+      const apiKey = (credential ? open(credential.secretCiphertext).apiKey : "") || process.env.ANTHROPIC_API_KEY || "";
+      const tools = await agentTools(config);
+      return runAgent({
+        goal,
+        system,
+        apiKey,
+        model: String(config.model ?? "") || settings.aiModel || process.env.AI_MODEL || DEFAULT_AI_MODEL,
+        tools,
+        maxTurns: Number(config.maxTurns) || 8,
+        callAction: (ref, callInput) => callActionOnce(ref, callInput, runRow?.tenantId ?? null),
+      });
+    },
+    runProposals: async (calls) => {
+      const results = [];
+      for (const call of calls) {
+        const outcome = await callActionOnce(call.ref, call.input, runRow?.tenantId ?? null);
+        results.push({ label: call.label, ok: outcome.ok, result: outcome.result });
+      }
+      return results;
+    },
     onTokens: async (integrationId, tokens) => {
       const [row] = await db.select({ secretCiphertext: integrations.secretCiphertext }).from(integrations).where(eq(integrations.id, integrationId));
       await db
@@ -195,10 +344,7 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
         .set({ secretCiphertext: sealSecret(withTokens(openSecret(row?.secretCiphertext ?? null), tokens)), updatedAt: new Date() })
         .where(eq(integrations.id, integrationId));
     },
-    runWorkflow: (id, input, nextDepth) => executeWorkflow(id, { body: input }, nextDepth).then((result) => {
-      if (result.status === "failed") throw new Error(result.error ?? "The workflow failed.");
-      return Object.fromEntries(result.steps.map((step) => [step.key, step.json]));
-    }),
+    runWorkflow: (id, input, nextDepth) => callWorkflow(id, input, nextDepth),
     store: async ({ op, key, value }) => {
       const tenantId = runRow?.tenantId ?? null;
       if (op === "delete") {
@@ -240,9 +386,16 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
     },
     runSsh,
     querySql: (query) => runSql(query),
-    completeAi: async (prompt) => {
+    completeAi: async ({ allowPrivateNetwork, ...prompt }) => {
       const settings = await getSettings();
-      return completeAi({ ...prompt, apiKey: prompt.apiKey || process.env.ANTHROPIC_API_KEY || "", model: prompt.model || settings.aiModel || process.env.AI_MODEL || "claude-haiku-4-5" });
+      if (prompt.provider === "openai") {
+        const base = prompt.baseUrl || "https://api.openai.com/v1";
+        await assertRequestAllowed({ requestUrl: base, baseUrl: new URL(base).origin, allowPrivateNetwork: allowPrivateNetwork === true });
+        // The worker's own key only ever goes to OpenAI; any other endpoint needs the step's credential.
+        const openAiItself = new URL(base).origin === "https://api.openai.com";
+        return completeAi({ ...prompt, apiKey: prompt.apiKey || (openAiItself ? process.env.OPENAI_API_KEY || "" : "") });
+      }
+      return completeAi({ ...prompt, apiKey: prompt.apiKey || process.env.ANTHROPIC_API_KEY || "", model: prompt.model || settings.aiModel || process.env.AI_MODEL || DEFAULT_AI_MODEL });
     },
     onResponse: runId
       ? async ({ status, body }) => {
@@ -294,9 +447,14 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
   });
 }
 
+async function cancelRequested(runId: string): Promise<boolean> {
+  const [row] = await getDb().select({ at: runs.cancelRequestedAt }).from(runs).where(eq(runs.id, runId));
+  return row?.at != null;
+}
+
 async function finish(
   runId: string,
-  status: "succeeded" | "failed" | "waiting",
+  status: RunResult["status"],
   error: string | null,
   steps: {
     key: string;
@@ -332,9 +490,18 @@ async function finish(
     await ensureApproval(runId, waitKey).catch((failure: unknown) => console.error("approval failed", failure));
     return;
   }
+  if (status === "cancelled") {
+    const [row] = await db.select({ by: runs.cancelledBy }).from(runs).where(eq(runs.id, runId));
+    error = row?.by ? `Cancelled by ${row.by}` : error;
+  }
   await db
     .update(runs)
-    .set({ status, error, finishedAt: new Date() })
+    .set({
+      status,
+      error,
+      finishedAt: new Date(),
+      minutesSaved: status === "succeeded" ? sql`(select ${workflows.minutesSaved} from ${workflows} where ${workflows.id} = ${runs.workflowId})` : 0,
+    })
     .where(eq(runs.id, runId));
   const settings = await getSettings();
   if (settings.gelfUrl) {
@@ -348,7 +515,10 @@ async function ensureApproval(runId: string, stepKey: string) {
   const pending = await db.select().from(approvals).where(and(eq(approvals.runId, runId), eq(approvals.stepKey, stepKey), eq(approvals.status, "pending")));
   if (pending.length > 0) return;
   const token = randomBytes(24).toString("base64url");
-  await db.insert(approvals).values({ runId, stepKey, token, status: "pending" });
+  // An agent step's proposed changes ride on its approval, so exactly those run once approved.
+  const [waiting] = await db.select({ output: runSteps.output }).from(runSteps).where(and(eq(runSteps.runId, runId), eq(runSteps.stepKey, stepKey)));
+  const proposed = (waiting?.output as { proposed?: unknown } | null)?.proposed;
+  await db.insert(approvals).values({ runId, stepKey, token, status: "pending", payload: Array.isArray(proposed) ? proposed : null });
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   if (!run) return;
   const [step] = await db.select().from(workflowSteps).where(and(eq(workflowSteps.workflowId, run.workflowId), eq(workflowSteps.stepKey, stepKey)));
@@ -378,15 +548,34 @@ async function afterFailure(runId: string, error: string | null) {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   if (!run || run.source === "error") return;
   const [workflow] = await db.select().from(workflows).where(eq(workflows.id, run.workflowId));
+  const retries = workflow?.retryAttempts ?? 0;
+  const plan = retryPlan({ attempt: run.attempt, retries, baseDelaySeconds: workflow?.retryDelaySeconds ?? 60 });
+  if (plan.retry) {
+    // Another attempt is coming, so error workflows and alerts wait for the last one.
+    await db.insert(runs).values({
+      workflowId: run.workflowId,
+      status: "queued",
+      source: "auto-retry",
+      startedBy: run.startedBy,
+      tenantId: run.tenantId,
+      triggerPayload: run.triggerPayload ?? { body: {} },
+      attempt: run.attempt + 1,
+      runAfter: new Date(Date.now() + plan.delaySeconds * 1000),
+    });
+    return;
+  }
+  if (retries > 0) await db.update(runs).set({ deadLetterAt: new Date() }).where(eq(runs.id, runId));
   const listeners = await db.select().from(workflows).where(eq(workflows.triggerType, "error"));
   const targets = errorTargets(run.workflowId, workflow?.errorWorkflowId ?? null, listeners.map((listener) => listener.id));
   for (const target of targets) {
     await insertRunsForWorkflow(target, { body: { workflowId: run.workflowId, workflowName: workflow?.name ?? "", runId, error, tenantId: run.tenantId } }, "error");
   }
   const settings = await getSettings();
-  const message = `${workflow?.name ?? "A workflow"} failed.\nRun ${runId}\n${error ?? "No error message."}`;
+  const attempts = run.attempt > 1 ? ` after ${run.attempt} attempts` : "";
+  const link = `${resolvePublicUrl(settings.publicUrl)}/workflows/${run.workflowId}/runs/${runId}`;
+  const message = `${workflow?.name ?? "A workflow"} failed${attempts}.\n${error ?? "No error message."}\n${link}`;
   if (settings.failureChannel && settings.failureChannelUrl) {
-    await sendFailureChannel(settings.failureChannel, settings.failureChannelUrl, message).catch((failure: unknown) => console.error("failure channel failed", failure));
+    await postWebhook(settings.failureChannel, settings.failureChannelUrl, { title: "TinkerFlow run failed", text: message }).catch((failure: unknown) => console.error("failure channel failed", failure));
   }
   if (!settings.failureNotifyEmail || !settings.failureNotifyCredentialId) return;
   const [credential] = await db.select().from(credentials).where(eq(credentials.id, settings.failureNotifyCredentialId));

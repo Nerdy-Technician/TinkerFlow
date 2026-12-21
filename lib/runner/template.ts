@@ -1,3 +1,5 @@
+import { evaluateExpression, type ExpressionScope } from "./expression";
+
 export type TemplateContext = {
   trigger?: { body?: unknown };
   steps?: Record<string, { json?: unknown; status?: number }>;
@@ -7,27 +9,18 @@ export type TemplateContext = {
 
 const PLACEHOLDER = /\{\{\s*([^}]+?)\s*\}\}/g;
 
-function lookup(path: string, context: TemplateContext): { found: boolean; value: unknown } {
-  let current: unknown = context;
-  for (const part of path.trim().split(".")) {
-    if (current == null || typeof current !== "object" || !(part in current)) {
-      return { found: false, value: undefined };
-    }
-    current = (current as Record<string, unknown>)[part];
-  }
-  return { found: true, value: current };
-}
-
+// A placeholder that is the whole string keeps its value's type; inside text it becomes text,
+// with objects and lists written as JSON.
 function renderString(value: string, context: TemplateContext): unknown {
   const exact = value.match(/^\{\{\s*([^}]+?)\s*\}\}$/);
   if (exact?.[1]) {
-    const result = lookup(exact[1], context);
-    return result.found ? result.value : null;
+    const result = evaluateExpression(exact[1], context as ExpressionScope);
+    return result.found ? (result.value ?? null) : null;
   }
-  return value.replace(PLACEHOLDER, (_match, path: string) => {
-    const result = lookup(path, context);
+  return value.replace(PLACEHOLDER, (_match, expression: string) => {
+    const result = evaluateExpression(expression, context as ExpressionScope);
     if (!result.found || result.value == null) return "";
-    return typeof result.value === "string" ? result.value : String(result.value);
+    return typeof result.value === "string" ? result.value : typeof result.value === "object" ? JSON.stringify(result.value) : String(result.value);
   });
 }
 
