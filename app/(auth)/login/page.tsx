@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth-shell";
+import { PasswordField, SubmitButton } from "@/components/auth-fields";
 import { signIn } from "@/lib/auth/config";
 import { safeFormNext } from "@/lib/forms/access";
 import { hasAnyUser } from "@/lib/auth/first-run-db";
@@ -38,10 +39,12 @@ export default async function LoginPage({
 
   return (
     <AuthShell>
-      <h1 className="text-xl font-semibold">Sign in</h1>
-      <p className="mt-1 text-[13px] text-muted">{settings.instanceName === "TinkerFlow" ? "Sign in to continue." : settings.instanceName}</p>
+      <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
+      <p className="mt-1.5 text-[13px] text-muted">
+        {settings.instanceName === "TinkerFlow" ? "Sign in to your workspace to continue." : `Sign in to ${settings.instanceName}.`}
+      </p>
       <form
-        className="mt-6 grid gap-4"
+        className="mt-8 grid gap-4"
         action={async (formData) => {
           "use server";
           const login = formData.get("email");
@@ -71,26 +74,24 @@ export default async function LoginPage({
           <label htmlFor="email" className="label">
             {ldap ? "Username or email" : "Email"}
           </label>
-          <input id="email" name="email" type={ldap ? "text" : "email"} autoComplete="username" autoFocus required className="field !h-9" />
+          <input id="email" name="email" type={ldap ? "text" : "email"} autoComplete="username" autoFocus required className="field !h-10" />
         </div>
         <div className="grid gap-1.5">
           <label htmlFor="password" className="label">
             Password
           </label>
-          <input id="password" name="password" type="password" autoComplete="current-password" required className="field !h-9" />
+          <PasswordField id="password" name="password" autoComplete="current-password" />
         </div>
         {params.code === "totp_required" || params.code === "totp_wrong" ? (
           <div className="grid gap-1.5">
             <label htmlFor="code" className="label">
               Authentication code
             </label>
-            <input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" required autoFocus className="field !h-9 font-mono" />
+            <input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" required autoFocus className="field !h-10 font-mono tracking-[0.2em]" />
           </div>
         ) : null}
         {params.error ? <p className="notice notice-bad">{refusal ?? "Those sign-in details did not match."}</p> : null}
-        <button className="btn btn-primary !h-9" type="submit">
-          Sign in
-        </button>
+        <SubmitButton pendingLabel="Signing in…">Sign in</SubmitButton>
       </form>
       {oidc ? (
         <form
@@ -105,11 +106,12 @@ export default async function LoginPage({
             or
             <span className="h-px flex-1 bg-line" />
           </div>
-          <button className="btn !h-9 w-full" type="submit">
-            Sign in with your identity provider
-          </button>
+          <SubmitButton pendingLabel="Redirecting…" primary={false}>Sign in with your identity provider</SubmitButton>
         </form>
       ) : null}
+      <p className="mt-8 border-t border-line pt-4 text-xs leading-relaxed text-muted">
+        Locked out or forgot your password? Ask a TinkerFlow admin to reset it from Settings → Users.
+      </p>
     </AuthShell>
   );
 }

@@ -232,3 +232,83 @@ button {
 .pulse-dot {
   animation: pulse-dot 1.2s ease-in-out infinite;
 }
+
+/* Sign-in page: the sample workflow plays one run on load, then holds its final state. */
+@keyframes auth-node-ember {
+  to {
+    border-color: var(--ember);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ember) 18%, transparent);
+  }
+}
+
+@keyframes auth-node-ok {
+  to {
+    border-color: color-mix(in oklab, var(--ok) 70%, transparent);
+  }
+}
+
+@keyframes auth-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes auth-skip {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@keyframes auth-wire {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes auth-branch {
+  to {
+    border-color: var(--ok);
+  }
+}
+
+.auth-node-ember {
+  animation: auth-node-ember 0.3s ease-out both;
+}
+
+.auth-node-ok {
+  animation: auth-node-ok 0.3s ease-out both;
+}
+
+.auth-status {
+  animation: auth-fade-in 0.3s ease-out both;
+}
+
+.auth-skip {
+  animation: auth-skip 0.4s ease-out both;
+}
+
+.auth-wire {
+  animation: auth-wire 0.3s ease-in both;
+}
+
+.auth-branch {
+  animation: auth-branch 0.3s ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-node-ember,
+  .auth-node-ok,
+  .auth-status,
+  .auth-skip,
+  .auth-wire,
+  .auth-branch {
+    animation-duration: 0s;
+    animation-delay: 0s !important;
+  }
+}
