@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { openSecret, sealSecret, toRunAuth, withTokens, type AuthConfig } from "../credentials/store";
 import { getDb, getSql } from "../db/client";
 import { approvals, credentials, integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflows } from "../db/schema";
-import { completeAi } from "../runner/ai";
+import { completeAi, DEFAULT_AI_MODEL } from "../runner/ai";
 import { executeRun, type RunEdge, type RunResult } from "../runner/execute";
 import { fetchUnseenMail } from "../runner/imap";
 import { isCronDue } from "../runner/schedule";
@@ -299,9 +299,14 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
     },
     runSsh,
     querySql: (query) => runSql(query),
-    completeAi: async (prompt) => {
+    completeAi: async ({ allowPrivateNetwork, ...prompt }) => {
       const settings = await getSettings();
-      return completeAi({ ...prompt, apiKey: prompt.apiKey || process.env.ANTHROPIC_API_KEY || "", model: prompt.model || settings.aiModel || process.env.AI_MODEL || "claude-haiku-4-5" });
+      if (prompt.provider === "openai") {
+        const base = prompt.baseUrl || "https://api.openai.com/v1";
+        await assertRequestAllowed({ requestUrl: base, baseUrl: new URL(base).origin, allowPrivateNetwork: allowPrivateNetwork === true });
+        return completeAi({ ...prompt, apiKey: prompt.apiKey || process.env.OPENAI_API_KEY || "" });
+      }
+      return completeAi({ ...prompt, apiKey: prompt.apiKey || process.env.ANTHROPIC_API_KEY || "", model: prompt.model || settings.aiModel || process.env.AI_MODEL || DEFAULT_AI_MODEL });
     },
     onResponse: runId
       ? async ({ status, body }) => {

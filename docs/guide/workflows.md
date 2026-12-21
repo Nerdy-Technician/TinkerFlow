@@ -51,6 +51,14 @@ Manual, schedule (cron, in UTC), webhook, form, polling an app action for change
 
 The trigger's **Settings** tab holds the folder, tags, error workflow and minutes saved per run. Each successful run records the minutes saved at the time it finished, and the **Dashboard** adds them up overall and per customer. Concurrency, template, tenant and worker pool are under **Advanced**.
 
+## AI steps
+
+::: v-pre
+An **AI** step sends a prompt to a model and returns its answer. Its settings take `prompt`, an optional `system` prompt, a `model` (blank uses the instance default, Claude Opus 5.5 unless changed under Settings → General or `AI_MODEL`), and an optional `schema`: a JSON schema the answer must match. With a schema, later steps read the fields directly, such as `{{steps.classify.json.category}}`; without one the answer is `{{steps.classify.json.text}}`.
+
+Set `"provider": "openai"` with a `baseUrl` to call an OpenAI-compatible endpoint instead, such as LocalAI, Ollama or OpenAI itself (add `"allowPrivateNetwork": true` for one on your LAN). The key comes from the step's AI credential, or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` on the worker. If the model declines a request the step fails and says so.
+:::
+
 ## Inputs and outputs
 
 ::: v-pre

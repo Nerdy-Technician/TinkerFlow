@@ -1,3 +1,4 @@
+import type { AiAnswer, AiRequest } from "./ai";
 import { needsRefresh, parseTokenResponse, type OAuthTokens } from "../oauth/code";
 import { redactText, redactValue } from "./redact";
 import { branchNodes, orderNodes, runJavaScript, runPython, transformStep } from "./builtin";
@@ -117,7 +118,7 @@ type RunOptions = {
   sendWebhook?: (message: { credentialId: string; title: string; text: string }) => Promise<void>;
   runSsh?: (command: { host: string; port: number; username: string; privateKey: string; command: string; allowPrivateNetwork: boolean }) => Promise<string>;
   querySql?: (query: { connectionString: string; sql: string; params: unknown[]; allowPrivateNetwork: boolean }) => Promise<unknown>;
-  completeAi?: (prompt: { apiKey: string; model: string; prompt: string }) => Promise<string>;
+  completeAi?: (prompt: AiRequest & { allowPrivateNetwork?: boolean }) => Promise<AiAnswer>;
   onResponse?: (response: { status: number; body: unknown }) => void | Promise<void>;
   seed?: Record<string, { json: unknown }>;
   startAt?: string;
@@ -552,12 +553,19 @@ async function runKind(kind: string, step: RunStep, context: TemplateContext, op
   }
   if (kind === "ai") {
     if (!options.completeAi) throw new Error("The AI step is not available in this run.");
-    const text = await options.completeAi({
+    const schema = config.schema && typeof config.schema === "object" && !Array.isArray(config.schema) ? (config.schema as Record<string, unknown>) : null;
+    const answer = await options.completeAi({
+      provider: config.provider === "openai" ? "openai" : "anthropic",
       apiKey: step.secret?.apiKey ?? "",
-      model: String(config.model ?? process.env.AI_MODEL ?? "claude-haiku-4-5"),
+      model: String(renderTemplate(config.model ?? "", context) ?? ""),
       prompt: String(renderTemplate(config.prompt ?? "", context) ?? ""),
+      system: config.system ? String(renderTemplate(config.system, context) ?? "") : undefined,
+      schema,
+      baseUrl: config.baseUrl ? String(config.baseUrl) : undefined,
+      allowPrivateNetwork: config.allowPrivateNetwork === true,
     });
-    return { text };
+    // With a schema, later steps read the fields directly: {{steps.classify.json.category}}.
+    return schema ? { ...(answer.json && typeof answer.json === "object" ? answer.json : { value: answer.json }), _text: answer.text, _model: answer.model } : { text: answer.text, model: answer.model };
   }
   return transformStep(kind, config, context);
 }

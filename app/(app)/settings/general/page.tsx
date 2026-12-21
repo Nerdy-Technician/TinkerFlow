@@ -56,8 +56,8 @@ export default async function GeneralSettingsPage({ searchParams }: { searchPara
               <label htmlFor="ai-model" className="label">
                 AI model
               </label>
-              <input id="ai-model" name="aiModel" defaultValue={settings.aiModel} placeholder={process.env.AI_MODEL || "claude-haiku-4-5"} className="field font-mono" />
-              <p className="hint">Blank uses AI_MODEL, then Claude Haiku. A step can still name its own model. The key is ANTHROPIC_API_KEY or an AI credential.</p>
+              <input id="ai-model" name="aiModel" defaultValue={settings.aiModel} placeholder={process.env.AI_MODEL || "claude-opus-5-5"} className="field font-mono" />
+              <p className="hint">Blank uses AI_MODEL, then Claude Opus 5.5. A step can still name its own model, or call an OpenAI-compatible endpoint such as LocalAI. The key is ANTHROPIC_API_KEY or an AI credential.</p>
             </div>
             <div className="grid gap-1.5">
               <label htmlFor="failure-email" className="label">

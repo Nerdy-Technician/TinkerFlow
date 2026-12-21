@@ -51,7 +51,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     ["DATABASE_URL", Boolean(process.env.DATABASE_URL), "Environment only. Postgres connection."],
     ["Public URL", Boolean(publicUrl), `${publicUrl}. Set under General, or AUTH_URL.`],
     ["Reachable outside the LAN", outside.ok, outside.detail],
-    ["AI model", true, settings.aiModel || process.env.AI_MODEL || "Claude Haiku by default. Override under General or with AI_MODEL."],
+    ["AI model", true, settings.aiModel || process.env.AI_MODEL || "Claude Opus 5.5 by default. Override under General or with AI_MODEL."],
   ];
 
   return (

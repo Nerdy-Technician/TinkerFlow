@@ -74,7 +74,7 @@ export const builtinConfig: Record<Exclude<StepKind, "action">, string> = {
   email: '{\n  "credentialId": "",\n  "to": "",\n  "subject": "",\n  "text": ""\n}',
   ssh: '{\n  "host": "",\n  "port": 22,\n  "username": "",\n  "command": "",\n  "allowPrivateNetwork": true\n}',
   sql: '{\n  "query": "select 1",\n  "params": [],\n  "allowPrivateNetwork": true\n}',
-  ai: '{\n  "prompt": ""\n}',
+  ai: '{\n  "prompt": "",\n  "model": "",\n  "system": "",\n  "schema": null\n}',
   respond: '{\n  "status": 200,\n  "body": { "ok": true }\n}',
   approval: '{\n  "to": "",\n  "credentialId": ""\n}',
   notify: '{\n  "credentialId": "",\n  "title": "",\n  "text": ""\n}',
