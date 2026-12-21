@@ -223,6 +223,7 @@ export async function updateCredential(formData: FormData) {
   const authorizeUrl = String(formData.get("authorizeUrl") ?? "").trim();
   const clientId = String(formData.get("clientId") ?? "").trim();
   const scope = String(formData.get("scope") ?? "").trim();
+  const audience = String(formData.get("audience") ?? "").trim();
   const secret = String(formData.get("secret") ?? "");
   const password = String(formData.get("password") ?? "");
   const token = String(formData.get("token") ?? "");
@@ -247,7 +248,7 @@ export async function updateCredential(formData: FormData) {
     .update(integrations)
     .set({
       authType,
-      authConfig: { header, username, tokenUrl, authorizeUrl, clientId, scope },
+      authConfig: { header, username, tokenUrl, authorizeUrl, clientId, scope, ...(audience ? { audience } : {}) },
       secretCiphertext,
       updatedAt: new Date(),
     })
@@ -273,7 +274,7 @@ export async function testAppConnection(_prev: ProbeReport | null, formData: For
       const response = await fetch(auth.tokenUrl, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-        body: new URLSearchParams({ grant_type: "client_credentials", client_id: auth.clientId, client_secret: auth.clientSecret, ...(auth.scope ? { scope: auth.scope } : {}) }),
+        body: new URLSearchParams({ grant_type: "client_credentials", client_id: auth.clientId, client_secret: auth.clientSecret, ...(auth.scope ? { scope: auth.scope } : {}), ...(auth.audience ? { audience: auth.audience } : {}) }),
         redirect: "manual",
         signal: AbortSignal.timeout(12_000),
       });

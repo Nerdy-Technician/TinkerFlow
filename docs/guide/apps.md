@@ -2,7 +2,7 @@
 
 # Integrated apps
 
-The app store in **Integrations → App store** has 69 apps ready to install. Each one knows where its OpenAPI spec lives, how it signs in, and what a typical address looks like, so installing one is: enter your server's address, paste a key, and pick **Install**.
+The app store in **Integrations → App store** has 80 apps ready to install. Each one knows where its OpenAPI spec lives, how it signs in, and what a typical address looks like, so installing one is: enter your server's address, paste a key, and pick **Install**.
 
 Any app that isn't listed works too, as long as it has an OpenAPI or Swagger spec. See [OpenAPI import](./openapi).
 
@@ -128,6 +128,22 @@ The **Who it's for** filter in the store narrows the list to homelab, MSP or sec
 | **OpenProject** | Work packages, projects, time entries, and users. | Read from your server | Username and password |
 | **Vikunja** | Projects, tasks, labels, and teams. | Read from your server | Bearer token |
 | **Zulip** | Messages, streams, topics, users, and scheduled messages. | Published | Username and password |
+
+## MSP tools
+
+| App | What you can automate | Spec | Sign-in |
+|---|---|---|---|
+| **Autotask PSA** <Badge type="tip" text="pack, msp" /> | Query and create tickets, notes, companies, contacts and time entries. | Included in the pack | API key |
+| **ConnectWise PSA** <Badge type="tip" text="pack, msp" /> | Service tickets and notes, companies, contacts, boards and time entries. | Included in the pack | Username and password |
+| **Datto RMM** <Badge type="tip" text="pack, msp" /> | Sites, devices, open alerts and quick jobs. | Included in the pack | Bearer token |
+| **HaloPSA** <Badge type="tip" text="pack, msp" /> | Tickets, actions (notes), clients, users, agents and assets. | Included in the pack | oauth2_client_credentials |
+| **Hudu** <Badge type="tip" text="pack, msp" /> | Companies, assets, articles and websites in your documentation. | Included in the pack | API key |
+| **IT Glue** <Badge type="tip" text="pack, msp" /> | Organisations, configurations, contacts, passwords and flexible assets. | Included in the pack | API key |
+| **Microsoft 365 (Graph)** <Badge type="tip" text="pack, msp" /> | Users, groups, licences, sign-ins and Intune devices in a customer's Microsoft 365 tenant. | Included in the pack | oauth2_client_credentials |
+| **N-able N-central** <Badge type="tip" text="pack, msp" /> | Customers, org units, devices and active issues. | Included in the pack | Bearer token |
+| **NinjaOne** <Badge type="tip" text="pack, msp" /> | Organisations, devices, alerts, patches, scripts and tickets. | Included in the pack | oauth2_client_credentials |
+| **Pax8** <Badge type="tip" text="pack, msp" /> | Companies, products, subscriptions and orders in the Pax8 marketplace. | Included in the pack | oauth2_client_credentials |
+| **Syncro** <Badge type="tip" text="pack, msp" /> | Tickets and comments, customers, contacts and assets. | Included in the pack | API key |
 
 ## Legacy
 

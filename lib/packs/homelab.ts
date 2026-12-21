@@ -1,35 +1,6 @@
 import type { CatalogApp } from "../store/catalog";
 
-type Param = { name: string; in: "path" | "query" | "header"; required?: boolean; description?: string; schema?: Record<string, unknown> };
-type Op = { method: string; path: string; operationId: string; summary: string; parameters?: Param[]; body?: Record<string, unknown>; bodyType?: string };
-
-// Builds the small OpenAPI document a pack carries when its app publishes none.
-function inlineSpec(title: string, scheme: Record<string, unknown>, ops: Op[]): Record<string, unknown> {
-  const paths: Record<string, Record<string, unknown>> = {};
-  for (const op of ops) {
-    paths[op.path] ??= {};
-    paths[op.path]![op.method] = {
-      operationId: op.operationId,
-      summary: op.summary,
-      parameters: op.parameters ?? [],
-      ...(op.body ? { requestBody: { required: true, content: { [op.bodyType ?? "application/json"]: { schema: op.body } } } } : {}),
-      responses: { "200": { description: "OK" } },
-    };
-  }
-  return {
-    openapi: "3.0.3",
-    info: { title, version: "pack-1" },
-    components: { securitySchemes: { auth: scheme } },
-    security: [{ auth: [] }],
-    paths,
-  };
-}
-
-const path = (name: string, description?: string): Param => ({ name, in: "path", required: true, description, schema: { type: "string" } });
-const query = (name: string, description?: string): Param => ({ name, in: "query", description, schema: { type: "string" } });
-// OpenAPI 3.0 rejects an empty required list, so it's left out when nothing is required.
-const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}) });
-const header = (name: string, description?: string): Param => ({ name, in: "header", description, schema: { type: "string" } });
+import { header, inlineSpec, obj, path, query } from "./inline";
 
 const homeAssistant: CatalogApp = {
   slug: "home-assistant",

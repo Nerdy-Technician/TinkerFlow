@@ -1,7 +1,8 @@
 import type { AuthType } from "../credentials/store";
 import { homelabPacks } from "../packs/homelab";
+import { mspPacks } from "../packs/msp";
 
-export const categories = ["Media", "Media automation", "Photos & documents", "Network & DNS", "Dev & CI", "Infrastructure", "Security & identity", "Home & productivity"] as const;
+export const categories = ["Media", "Media automation", "Photos & documents", "Network & DNS", "Dev & CI", "Infrastructure", "Security & identity", "Home & productivity", "MSP tools"] as const;
 export type Category = (typeof categories)[number];
 
 export type CatalogSpec =
@@ -16,7 +17,8 @@ export type Audience = (typeof audiences)[number];
 // How a pack presents one of its spec's operations.
 export type PackAction = { label: string; description?: string; featured?: boolean };
 
-export type CatalogAuth = { type: AuthType; header?: string; username?: string; tokenPath?: string; hint: string };
+// tokenPath is relative to the app's host; tokenUrl is a full address, where {host} is the app's host.
+export type CatalogAuth = { type: AuthType; header?: string; username?: string; tokenPath?: string; tokenUrl?: string; scope?: string; audience?: string; hint: string };
 
 export type CatalogApp = {
   slug: string;
@@ -759,6 +761,7 @@ export const catalog: CatalogApp[] = [
     notes: ["The spec is fully dereferenced and large. Self-hosted Sentry and sentry.io use the same paths."],
   },
   ...homelabPacks,
+  ...mspPacks,
 ];
 
 export function findCatalogApp(slug: string): CatalogApp | undefined {

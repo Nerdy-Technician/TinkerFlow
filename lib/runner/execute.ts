@@ -18,6 +18,7 @@ export type IntegrationAuth =
       clientId: string;
       clientSecret: string;
       scope?: string;
+      audience?: string;
     }
   | {
       type: "oauth2_authorization_code";
@@ -677,6 +678,7 @@ async function applyAuth(
       client_secret: auth.clientSecret,
     });
     if (auth.scope) body.set("scope", auth.scope);
+    if (auth.audience) body.set("audience", auth.audience);
     const response = await options.fetch(auth.tokenUrl, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
