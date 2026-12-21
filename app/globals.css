@@ -312,3 +312,17 @@ button {
     animation-delay: 0s !important;
   }
 }
+
+/* Printing a report: drop the app chrome and let the page run to its full height. */
+@media print {
+  aside,
+  .print\:hidden {
+    display: none !important;
+  }
+  .h-dvh,
+  .overflow-hidden,
+  .overflow-auto {
+    height: auto !important;
+    overflow: visible !important;
+  }
+}

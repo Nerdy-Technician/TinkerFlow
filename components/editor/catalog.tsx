@@ -24,6 +24,7 @@ export const builtinMarks: Record<Exclude<StepKind, "action">, { icon: IconName;
   approval: { icon: "stamp", tone: "var(--mark-approve)" },
   notify: { icon: "hook", tone: "var(--mark-mail)" },
   store: { icon: "database", tone: "var(--mark-sql)" },
+  agent: { icon: "spark", tone: "var(--mark-ai)" },
 };
 
 export function BuiltinMark({ kind, className = "h-6 w-6" }: { kind: Exclude<StepKind, "action">; className?: string }) {
@@ -56,6 +57,7 @@ export const builtinLabels: Record<Exclude<StepKind, "action">, string> = {
   approval: "Approval",
   notify: "Notify",
   store: "Store",
+  agent: "Agent",
 };
 
 export const builtinConfig: Record<Exclude<StepKind, "action">, string> = {
@@ -78,6 +80,7 @@ export const builtinConfig: Record<Exclude<StepKind, "action">, string> = {
   respond: '{\n  "status": 200,\n  "body": { "ok": true }\n}',
   approval: '{\n  "to": "",\n  "credentialId": ""\n}',
   notify: '{\n  "credentialId": "",\n  "title": "",\n  "text": ""\n}',
+  agent: '{\n  "goal": "Find the agent called {{trigger.body.host}} and restart its Print Spooler service.",\n  "apps": [],\n  "tools": [],\n  "to": "",\n  "maxTurns": 8\n}',
   store: '{\n  "op": "set",\n  "key": "seen.ticket",\n  "value": "{{trigger.body.id}}"\n}',
 };
 
@@ -95,7 +98,7 @@ export function triggerLabel(trigger: TriggerType) {
 
 // "What happens next?" The palette groups every built-in step; the Apps group is the installed apps' actions.
 export const paletteGroups: { id: string; label: string; hint: string; kinds: BuiltinKind[] }[] = [
-  { id: "ai", label: "AI", hint: "Ask a model to classify, summarise or draft.", kinds: ["ai"] },
+  { id: "ai", label: "AI", hint: "Ask a model to classify or draft, or let an agent use your apps.", kinds: ["ai", "agent"] },
   { id: "data", label: "Data", hint: "Shape, filter and keep data between runs.", kinds: ["set", "filter", "map", "merge", "store", "sql"] },
   { id: "flow", label: "Flow", hint: "Branch, join branches, loop, wait, stop or call another workflow.", kinds: ["switch", "join", "loop", "wait", "stop", "workflow"] },
   { id: "core", label: "Core", hint: "Call any URL, run code or a command, send a message.", kinds: ["http", "code", "ssh", "email", "notify", "respond"] },

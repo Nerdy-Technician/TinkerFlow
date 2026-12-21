@@ -4,6 +4,7 @@ import { openSecret, sealSecret, toRunAuth, withTokens, type AuthConfig } from "
 import { getDb, getSql } from "../db/client";
 import { approvals, credentials, integrations, operations, runSteps, runs, workflowEdges, workflowSteps, workflows } from "../db/schema";
 import { completeAi, DEFAULT_AI_MODEL } from "../runner/ai";
+import { runAgent, toolName, type AgentTool, type ProposedCall } from "../runner/agent";
 import { executeRun, type RunEdge, type RunResult } from "../runner/execute";
 import { fetchUnseenMail } from "../runner/imap";
 import { isCronDue } from "../runner/schedule";
@@ -104,6 +105,66 @@ async function callWorkflow(workflowId: string, input: unknown, depth: number): 
   return Object.fromEntries(outputs.map((output) => [output.name, renderTemplate(output.value, context)]));
 }
 
+// The actions an agent step may use: listed ones ("App name/operationId"), plus the curated
+// (labelled) actions of whole apps it names. Capped so the tool list stays readable.
+async function agentTools(config: Record<string, unknown>): Promise<AgentTool[]> {
+  const listed = Array.isArray(config.tools) ? config.tools.map(String) : [];
+  const apps = Array.isArray(config.apps) ? config.apps.map((app) => String(app).toLowerCase()) : [];
+  const rows = await getDb()
+    .select({ id: operations.id, operationId: operations.operationId, method: operations.method, path: operations.path, label: operations.label, summary: operations.summary, parameters: operations.parameters, app: integrations.name })
+    .from(operations)
+    .innerJoin(integrations, eq(operations.integrationId, integrations.id))
+    .where(eq(operations.hidden, false));
+  const chosen = rows.filter((row) => listed.some((item) => item.toLowerCase() === `${row.app}/${row.operationId}`.toLowerCase()) || (apps.includes(row.app.toLowerCase()) && row.label));
+  return chosen.slice(0, 40).map((row, index) => ({
+    ref: row.id,
+    name: toolName(index, row.operationId),
+    label: `${row.app}: ${row.label || row.summary || row.operationId}`,
+    method: row.method,
+    path: row.path,
+    parameters: Array.isArray(row.parameters) ? row.parameters.map((parameter) => String((parameter as { name?: unknown }).name ?? "")).filter(Boolean) : [],
+  }));
+}
+
+// Makes one call to an installed action with the same credentials a workflow step would get,
+// including the tenant's own credential when the run is for a tenant.
+async function callActionOnce(operationId: string, input: Record<string, unknown>, tenantId: string | null): Promise<{ ok: boolean; result: unknown }> {
+  const db = getDb();
+  const [row] = await db
+    .select({ method: operations.method, path: operations.path, integrationId: integrations.id, baseUrl: integrations.baseUrl, allowPrivateNetwork: integrations.allowPrivateNetwork, ratePerSecond: integrations.ratePerSecond, authType: integrations.authType, authConfig: integrations.authConfig, secretCiphertext: integrations.secretCiphertext })
+    .from(operations)
+    .innerJoin(integrations, eq(operations.integrationId, integrations.id))
+    .where(eq(operations.id, operationId));
+  if (!row) return { ok: false, result: "That action is no longer installed." };
+  const [tenantCredential] = tenantId ? await db.select().from(credentials).where(and(eq(credentials.tenantId, tenantId), eq(credentials.integrationId, row.integrationId))) : [];
+  const secret = await resolveRefs(openSecret(tenantCredential?.secretCiphertext ?? row.secretCiphertext));
+  const result = await executeRun({
+    trigger: { body: {} },
+    fetch,
+    secretValues: Object.values(secret).filter((value) => typeof value === "string" && value.length >= 3),
+    steps: [
+      {
+        key: "call",
+        kind: "action",
+        method: row.method,
+        path: row.path,
+        inputTemplate: input,
+        retries: 0,
+        timeoutMs: 30_000,
+        integration: {
+          id: row.integrationId,
+          baseUrl: row.baseUrl,
+          allowPrivateNetwork: row.allowPrivateNetwork,
+          ratePerSecond: row.ratePerSecond,
+          auth: toRunAuth(tenantCredential?.authType ?? row.authType, (tenantCredential?.authConfig ?? row.authConfig ?? {}) as AuthConfig, secret),
+        },
+      },
+    ],
+  });
+  const step = result.steps[0];
+  return step?.status === "succeeded" ? { ok: true, result: step.json } : { ok: false, result: step?.error ?? result.error ?? "The call failed." };
+}
+
 type StepRow = typeof workflowSteps.$inferSelect;
 type EdgeRow = typeof workflowEdges.$inferSelect;
 
@@ -201,10 +262,12 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
       ? await db.select().from(credentials).where(and(eq(credentials.tenantId, runRow.tenantId), inArray(credentials.integrationId, integrationIds)))
       : [];
   const decisions: Record<string, "approved" | "rejected"> = {};
+  const proposals: Record<string, ProposedCall[]> = {};
   if (runId) {
     const decided = await db.select().from(approvals).where(eq(approvals.runId, runId));
     for (const row of decided) {
       if (row.status === "approved" || row.status === "rejected") decisions[row.stepKey] = row.status;
+      if (Array.isArray(row.payload)) proposals[row.stepKey] = row.payload as ProposedCall[];
     }
   }
   const loaded = await loadRunVariables();
@@ -250,6 +313,30 @@ async function executeWorkflow(workflowId: string, trigger: { body?: unknown }, 
     startAt: runRow?.startStep || undefined,
     done: seed ? Object.keys(seed) : undefined,
     decisions,
+    proposals,
+    runAgent: async ({ config, goal, system }) => {
+      const settings = await getSettings();
+      const credential = credentialById.get(String(config.credentialId ?? ""));
+      const apiKey = (credential ? open(credential.secretCiphertext).apiKey : "") || process.env.ANTHROPIC_API_KEY || "";
+      const tools = await agentTools(config);
+      return runAgent({
+        goal,
+        system,
+        apiKey,
+        model: String(config.model ?? "") || settings.aiModel || process.env.AI_MODEL || DEFAULT_AI_MODEL,
+        tools,
+        maxTurns: Number(config.maxTurns) || 8,
+        callAction: (ref, callInput) => callActionOnce(ref, callInput, runRow?.tenantId ?? null),
+      });
+    },
+    runProposals: async (calls) => {
+      const results = [];
+      for (const call of calls) {
+        const outcome = await callActionOnce(call.ref, call.input, runRow?.tenantId ?? null);
+        results.push({ label: call.label, ok: outcome.ok, result: outcome.result });
+      }
+      return results;
+    },
     onTokens: async (integrationId, tokens) => {
       const [row] = await db.select({ secretCiphertext: integrations.secretCiphertext }).from(integrations).where(eq(integrations.id, integrationId));
       await db
@@ -428,7 +515,10 @@ async function ensureApproval(runId: string, stepKey: string) {
   const pending = await db.select().from(approvals).where(and(eq(approvals.runId, runId), eq(approvals.stepKey, stepKey), eq(approvals.status, "pending")));
   if (pending.length > 0) return;
   const token = randomBytes(24).toString("base64url");
-  await db.insert(approvals).values({ runId, stepKey, token, status: "pending" });
+  // An agent step's proposed changes ride on its approval, so exactly those run once approved.
+  const [waiting] = await db.select({ output: runSteps.output }).from(runSteps).where(and(eq(runSteps.runId, runId), eq(runSteps.stepKey, stepKey)));
+  const proposed = (waiting?.output as { proposed?: unknown } | null)?.proposed;
+  await db.insert(approvals).values({ runId, stepKey, token, status: "pending", payload: Array.isArray(proposed) ? proposed : null });
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   if (!run) return;
   const [step] = await db.select().from(workflowSteps).where(and(eq(workflowSteps.workflowId, run.workflowId), eq(workflowSteps.stepKey, stepKey)));

@@ -34,7 +34,7 @@ Most self-hosted apps already publish an OpenAPI spec. TinkerFlow reads it and t
 
 It's built for people who run infrastructure for themselves or for customers:
 
-- **Your apps, not a fixed list.** Install from the built-in store ([80 apps](docs/guide/apps.md): self-hosted tools plus MSP packs for Microsoft 365, ConnectWise, Autotask, HaloPSA, NinjaOne and more), upload a spec, or let TinkerFlow find the spec on your server.
+- **Your apps, not a fixed list.** Install from the built-in store ([81 apps](docs/guide/apps.md): self-hosted tools plus MSP packs for Microsoft 365, ConnectWise, Autotask, HaloPSA, NinjaOne, Cloudflare and more), upload a spec, or let TinkerFlow find the spec on your server.
 - **One workflow, many customers.** Run a workflow once per tenant with that tenant's credentials and variables, and limit staff to the customers they look after.
 - **Runs where the apps are.** Put a worker inside a customer's network and send their workflows to it. Nothing has to be exposed to the internet.
 - **Secure by default.** Encrypted credentials, sandboxed code, secrets masked in every log, two-factor sign-in, LDAP and OIDC, and an audit log.
@@ -106,7 +106,7 @@ The full documentation is at **https://nerdy-technician.github.io/TinkerFlow/**,
 - [Configuration](docs/guide/configuration.md): environment variables, workers and pools, key rotation
 - [Workflows](docs/guide/workflows.md): the editor, steps, triggers, credentials, tenants and forms
 - [OpenAPI import](docs/guide/openapi.md): how specs become actions, finding a spec on your server, and updating it
-- [Integrated apps](docs/guide/apps.md): the 80 apps in the app store, and which have curated packs
+- [Integrated apps](docs/guide/apps.md): the 81 apps in the app store, and which have curated packs
 - [Security](docs/guide/security.md): sign-in, code sandboxing, secrets and hardening
 - [Brand assets](docs/brand.md): logos and colours
 

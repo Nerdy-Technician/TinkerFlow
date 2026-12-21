@@ -59,6 +59,12 @@ An **AI** step sends a prompt to a model and returns its answer. Its settings ta
 Set `"provider": "openai"` with a `baseUrl` to call an OpenAI-compatible endpoint instead, such as LocalAI, Ollama or OpenAI itself (add `"allowPrivateNetwork": true` for one on your LAN). The key comes from the step's AI credential, or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` on the worker. If the model declines a request the step fails and says so.
 :::
 
+## Agent steps
+
+::: v-pre
+An **Agent** step gives Claude a `goal` and a set of your installed actions as tools: list them in `tools` as `"App name/operationId"`, or name whole apps in `apps` to give it every labelled action of those apps (up to 40). The agent runs read actions (GET) straight away to look things up. Actions that change something never run on the agent's say-so: they're collected as proposals, and the step waits for approval, emailing `to` if set and showing in **Tasks** with each proposed call, its inputs and the agent's reason. Approving runs exactly those calls, in order, with no further model calls; rejecting runs none and fails the step, so a failure link can handle it. The step's output has the agent's `summary`, the reads it made and, after approval, each call's result. It uses the step's AI credential or `ANTHROPIC_API_KEY`, and the instance's AI model unless the step names one; `maxTurns` (default 8) caps how long it works.
+:::
+
 ## Inputs and outputs
 
 ::: v-pre
@@ -67,11 +73,21 @@ A workflow can declare **inputs** (name, type, required, default) and **outputs*
 Call it from another workflow with a **Sub-workflow** step: pick the workflow and fill in its inputs as a form. The step's output is the declared outputs, read as `{{steps.<key>.json.<name>}}`, or every step's result when none are declared. Workflows with inputs or outputs also appear under **Your workflows** in the palette. Runs started through the API check the inputs too, and get a 400 that says what's wrong.
 :::
 
+## Alert inbox
+
+::: v-pre
+**Alert inbox** (under Manage) gives one address that any monitoring, RMM or security tool can post alerts to; add `?source=name` to tell tools apart. **Routes** are checked top to bottom and the first enabled one that matches starts its workflow, with the alert as `{{trigger.body}}`. A route checks a field (a path such as `severity` or `data.host`, or any expression with filters) with equals, contains, is present, more than and so on; a route with no field matches everything, for a catch-all at the bottom. A route can also name a **customer field**, matched against tenant slugs and names, so a per-tenant workflow runs for that customer only; if no tenant matches, nothing starts. Anything no route matches can start a fallback workflow, or just be logged. **Recent alerts** shows the last 40 with where each went. Only staff who aren't limited to tenants manage the inbox.
+:::
+
 ## Error workflows
 
 ::: v-pre
 Pick an **error workflow** in a workflow's Settings to run it whenever that workflow fails. It gets `{{trigger.body}}` with `workflowId`, `workflowName`, `runId`, `tenantId` and `error`. A workflow whose trigger is "when a workflow fails" runs for every failure, alongside any chosen one; each runs once per failure. A failure inside an error workflow does not start another.
 :::
+
+## Tasks
+
+The **Tasks** page lists every approval waiting on a person that you're allowed to see, with a count in the sidebar. Those whose approval step names your address under `to` show first, as **Assigned to me**. Approve or reject inline (it works on a phone), see what started the run, or open it. Decisions follow the same rules as the emailed link, including that the person who started a run can't approve it when approvals need sign-in, and **Recently decided** shows who decided what.
 
 ## Runs
 
@@ -80,6 +96,10 @@ The Runs page filters by status, workflow and date range. Operators can cancel a
 Set **Retry failed runs** in a workflow's Settings to run the whole workflow again when it fails, up to 5 times, waiting twice as long before each attempt. Error workflows and failure alerts wait for the last attempt. A run that still fails goes to the **Dead letter** queue on the Runs page; fix the cause, then run it again or dismiss it.
 
 Failure alerts go to an email address and to one channel: Slack, Microsoft Teams, Discord, Telegram, ntfy, Gotify or any JSON webhook (Settings → General). Each alert links to the failed run. Each run shows what started it (manual, schedule, webhook, form, API, retry…), and its steps as succeeded + skipped = total. A failed run gets a hint about the likely cause, with a link to the app or credential to fix.
+
+## Tests
+
+**Save as test** on a finished run keeps its input and every step's output. The workflow's **Tests** page (from its Runs page) replays each test against the current draft: steps that reach outside (app actions, HTTP, SSH, SQL, email, notifications, AI, sub-workflows, the data store, approvals and waits) return what they returned in the saved run, and everything else runs again. A test passes when the run ends the same way and every step that was there before gives the same output; it shows the recorded and new output side by side when one changes. Steps added since the run was saved don't fail a test, unless they call out, because there's nothing recorded for them to replay.
 
 ## App credentials
 
@@ -98,6 +118,10 @@ The **Data store** page lists every key, its value and when it changed. Editors 
 ## Tenants
 
 A workflow can run for no tenant, one tenant, or once for each tenant, using that tenant's credentials and variables. A tenant can name a parent: the parent's variables apply first, the child overrides the same name, and workspace variables sit underneath both.
+
+### Customer reports
+
+A tenant's page can email a **report** every week (Mondays) or month (the 1st), from 08:00 UTC, to the addresses you list: runs, success rate, time saved and top workflows for that customer, with a link to the full view. **Send now** sends one straight away. Reports go out through the mail credential chosen for failure emails under Settings → General. The dashboard's **Print or save as PDF** button prints the same view without the app's navigation.
 
 ## Forms and portals
 
