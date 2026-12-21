@@ -15,7 +15,7 @@ import { validateEdges } from "../workflows/graph";
 import { normalizeFolder } from "../workflows/folders";
 import { checkSampleBody, readSampleBody } from "../workflows/sample-body";
 import { readPortableFile, resolveSteps } from "../workflows/portable";
-import { triggerTypes, type FormOptions, type WorkflowDraft } from "../workflows/types";
+import { triggerTypes, type FormField, type FormOptions, type WorkflowDraft } from "../workflows/types";
 import { parseInputs, parseOutputs } from "../workflows/io";
 
 function cleanFormOptions(options: FormOptions | undefined): FormOptions {
@@ -42,6 +42,7 @@ export async function saveWorkflow(draft: WorkflowDraft) {
   if (!name) return { error: "Name the workflow." };
   if (!triggerTypes.includes(draft.triggerType)) return { error: "Choose a trigger." };
   if (draft.triggerType === "cron" && !draft.cron.trim()) return { error: "Add a 5-field cron expression." };
+  const formFields = await scopeOptionsWorkflows(draft.formFields ?? [], actor);
 
   const keys = new Set<string>();
   const steps = [];
@@ -119,7 +120,7 @@ export async function saveWorkflow(draft: WorkflowDraft) {
         name,
         triggerType: draft.triggerType,
         cron: draft.triggerType === "cron" ? draft.cron.trim() : null,
-        formFields: draft.formFields ?? [],
+        formFields,
         formOptions: cleanFormOptions(draft.formOptions),
         folder: (draft.folder ?? "").trim().slice(0, 80),
         tags: cleanTags(draft.tags),
@@ -151,7 +152,7 @@ export async function saveWorkflow(draft: WorkflowDraft) {
       name,
       triggerType: draft.triggerType,
       cron: draft.triggerType === "cron" ? draft.cron.trim() : null,
-      formFields: draft.formFields ?? [],
+      formFields,
       formOptions: cleanFormOptions(draft.formOptions),
       folder: (draft.folder ?? "").trim().slice(0, 80),
       tags: cleanTags(draft.tags),
@@ -193,7 +194,7 @@ export async function saveWorkflow(draft: WorkflowDraft) {
   await db.insert(workflowVersions).values({
     workflowId: id,
     name,
-    snapshot: { name, triggerType: draft.triggerType, cron: draft.cron, formFields: draft.formFields ?? [], formOptions: cleanFormOptions(draft.formOptions), folder: draft.folder ?? "", tags: cleanTags(draft.tags), steps: draft.steps, edges: draft.edges },
+    snapshot: { name, triggerType: draft.triggerType, cron: draft.cron, formFields, formOptions: cleanFormOptions(draft.formOptions), folder: draft.folder ?? "", tags: cleanTags(draft.tags), steps: draft.steps, edges: draft.edges },
   });
   // Published versions are kept; only plain saves are pruned.
   const old = await db
@@ -206,6 +207,17 @@ export async function saveWorkflow(draft: WorkflowDraft) {
   }
   await recordAudit(actor.email, draft.id ? "workflow.updated" : "workflow.created", name, { id, steps: steps.length });
   redirect(`/workflows/${id}`);
+}
+
+// A dropdown may only be filled by a workflow the editor can see, so a tenant-limited editor can't
+// expose another tenant's workflow through a public form.
+async function scopeOptionsWorkflows(fields: FormField[], actor: { id: string; role: Role }): Promise<FormField[]> {
+  const ids = [...new Set(fields.map((field) => field.optionsWorkflowId).filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return fields;
+  const scope = await getScope(actor);
+  const rows = await getDb().select({ id: workflows.id, tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).where(inArray(workflows.id, ids));
+  const allowed = new Set(rows.filter((row) => visibleInScope(scope, row)).map((row) => row.id));
+  return fields.map((field) => (field.optionsWorkflowId && !allowed.has(field.optionsWorkflowId) ? { ...field, optionsWorkflowId: "" } : field));
 }
 
 function clampInt(value: number | undefined, min: number, max: number) {

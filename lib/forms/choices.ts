@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { openSecret } from "../credentials/store";
 import { getDb } from "../db/client";
-import { integrations, operations } from "../db/schema";
+import { integrations, operations, workflows } from "../db/schema";
 import { assertRequestAllowed } from "../runner/ssrf";
 import type { FormField } from "../workflows/types";
 import { choicesFromResult, fieldVisible, joinApiUrl, pickPath, rowsFrom, staticChoices } from "./parse";
@@ -22,7 +22,12 @@ function authHeaders(authType: string, authConfig: { header?: string; username?:
 const workflowCache = new Map<string, { at: number; choices: { label: string; value: string }[] }>();
 
 // Runs the field's options workflow, keeping the answer for a minute so a busy form doesn't rerun it per visitor.
-async function workflowChoices(field: FormField): Promise<{ label: string; value: string }[]> {
+async function workflowChoices(field: FormField, owner: FormOwner): Promise<{ label: string; value: string }[]> {
+  // The options workflow must be untenanted, or run for the same tenant as the form's own workflow.
+  const [target] = await getDb().select({ tenantMode: workflows.tenantMode, tenantId: workflows.tenantId }).from(workflows).where(eq(workflows.id, field.optionsWorkflowId ?? ""));
+  if (!target || !(target.tenantMode === "none" || (target.tenantMode === "one" && target.tenantId === owner.tenantId))) {
+    throw new Error("The options workflow isn't available to this form");
+  }
   const key = `${field.optionsWorkflowId}:${field.labelPath ?? ""}:${field.valuePath ?? ""}`;
   const cached = workflowCache.get(key);
   if (cached && Date.now() - cached.at < 60_000) return cached.choices;
@@ -36,12 +41,14 @@ async function workflowChoices(field: FormField): Promise<{ label: string; value
   return choices;
 }
 
-export async function choicesForField(field: FormField): Promise<{ label: string; value: string }[]> {
+type FormOwner = { tenantId: string | null };
+
+export async function choicesForField(field: FormField, owner: FormOwner = { tenantId: null }): Promise<{ label: string; value: string }[]> {
   const manual = staticChoices(field.options ?? "");
   const listed = field.type === "select" || field.type === "radio" || field.type === "multiselect";
   if (listed && field.optionsWorkflowId) {
     try {
-      const live = await workflowChoices(field);
+      const live = await workflowChoices(field, owner);
       return live.length > 0 ? live : manual;
     } catch (error) {
       console.error("form options workflow failed", error);
