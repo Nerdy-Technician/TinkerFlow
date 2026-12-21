@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
-import { Notices, PageBody, PageHeader, Section } from "@/components/ui";
-import { addTenantMember, removeTenantMember, saveTenantParent, saveTenantVariable } from "@/lib/actions/tenants";
+import { Notices, PageBody, PageHeader, Section, TimeAgo } from "@/components/ui";
+import { addTenantMember, removeTenantMember, saveTenantParent, saveTenantReport, saveTenantVariable, sendTenantReportNow } from "@/lib/actions/tenants";
+import Link from "next/link";
 import { hasRole } from "@/lib/auth/roles";
 import { currentUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
@@ -52,6 +53,50 @@ export default async function TenantPage({ params, searchParams }: { params: Pro
             </form>
           </Section>
         ) : null}
+        <Section
+          title="Report"
+          description="An email with this customer's runs, success rate, time saved and top workflows. Weekly reports go out on Mondays, monthly ones on the 1st, from 08:00 UTC."
+          actions={
+            <Link href={`/dashboard?tenant=${id}&days=${tenant.reportSchedule === "monthly" ? 30 : 7}`} className="btn btn-sm">
+              View report
+            </Link>
+          }
+        >
+          {canEdit ? (
+            <form action={saveTenantReport} className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
+              <input type="hidden" name="tenantId" value={id} />
+              <select name="schedule" aria-label="How often" defaultValue={tenant.reportSchedule} className="field">
+                <option value="off">Don&apos;t send</option>
+                <option value="weekly">Every week</option>
+                <option value="monthly">Every month</option>
+              </select>
+              <input name="recipients" aria-label="Recipients" defaultValue={tenant.reportRecipients} placeholder="owner@customer.com, you@msp.com" className="field" />
+              <button type="submit" className="btn btn-sm">
+                Save
+              </button>
+            </form>
+          ) : (
+            <p className="text-[13px] text-muted">{tenant.reportSchedule === "off" ? "No scheduled report." : `Sent ${tenant.reportSchedule} to ${tenant.reportRecipients}.`}</p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="hint">
+              Uses the mail credential chosen for failure emails under Settings → General.
+              {tenant.reportLastSentAt ? (
+                <>
+                  {" "}
+                  Last sent <TimeAgo date={tenant.reportLastSentAt} />.
+                </>
+              ) : null}
+            </p>
+            {hasRole(user.role, "operator") && tenant.reportRecipients ? (
+              <form action={sendTenantReportNow.bind(null, id)}>
+                <button type="submit" className="btn btn-sm">
+                  Send now
+                </button>
+              </form>
+            ) : null}
+          </div>
+        </Section>
         <Section title="Variables" description="Use them as {{vars.name}}. Secrets are sealed and not shown again.">
           <ul className="mb-3 grid gap-1">
             {variables.map((variable) => (

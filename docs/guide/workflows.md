@@ -107,6 +107,10 @@ The **Data store** page lists every key, its value and when it changed. Editors 
 
 A workflow can run for no tenant, one tenant, or once for each tenant, using that tenant's credentials and variables. A tenant can name a parent: the parent's variables apply first, the child overrides the same name, and workspace variables sit underneath both.
 
+### Customer reports
+
+A tenant's page can email a **report** every week (Mondays) or month (the 1st), from 08:00 UTC, to the addresses you list: runs, success rate, time saved and top workflows for that customer, with a link to the full view. **Send now** sends one straight away. Reports go out through the mail credential chosen for failure emails under Settings → General. The dashboard's **Print or save as PDF** button prints the same view without the app's navigation.
+
 ## Forms and portals
 
 A form starts its workflow when submitted. Fields can be text, long text, email, number, date, time, date and time, web address, phone, password, checkbox, dropdown, multi-select, choice, a 1–5 rating, file, person, tenant, hidden or a heading; each is checked on submit.

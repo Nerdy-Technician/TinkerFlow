@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { asc } from "drizzle-orm";
+import { PrintButton } from "@/components/print-button";
 import { EmptyState, PageBody, PageHeader } from "@/components/ui";
 import { getScope } from "@/lib/auth/scope";
 import { currentUser } from "@/lib/auth/session";
@@ -34,9 +35,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         title={tenant ? tenant.name : "Dashboard"}
         back={tenant ? { href: href({ tenant: undefined }), label: "All customers" } : undefined}
         description={tenant ? "Runs and time saved for this customer." : "Runs and time saved across every workflow."}
+        actions={<PrintButton />}
       />
       <PageBody className="grid content-start gap-4">
-        <div className="flex flex-wrap items-center gap-2">
+        <p className="hidden text-sm print:block">
+          {tenant ? `${tenant.name}: ` : ""}last {days} days, to {new Date().toISOString().slice(0, 10)}
+        </p>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           <nav className="segmented" aria-label="Date range">
             {reportRanges.map((range) => (
               <Link key={range} href={href({ days: String(range) })} data-active={range === days}>

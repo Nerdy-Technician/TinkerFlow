@@ -259,6 +259,9 @@ export const tenants = pgTable("tenants", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   parentId: uuid("parent_id"),
+  reportSchedule: text("report_schedule").notNull().default("off"),
+  reportRecipients: text("report_recipients").notNull().default(""),
+  reportLastSentAt: timestamp("report_last_sent_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
