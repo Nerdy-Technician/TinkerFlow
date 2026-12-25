@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 
 LABEL org.opencontainers.image.title="TinkerFlow" \
       org.opencontainers.image.description="Self-hosted workflow automation for homelabs and MSPs" \
