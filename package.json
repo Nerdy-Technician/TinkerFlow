@@ -26,7 +26,7 @@
     "ldapts": "^9.3.6",
     "next": "16.5.1",
     "next-auth": "^5.0.0-beta.32",
-    "postgres": "^4.2.0",
+    "postgres": "^4.3.0",
     "qrcode": "^1.5.4",
     "quickjs-emscripten": "^0.32.0",
     "react": "19.3.1",
