@@ -1,9 +1,9 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { clientIp, hit, PUBLIC_LIMIT, PUBLIC_WINDOW_MS } from "../security/limits";
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { recordAudit } from "../audit";
 import { requireRole } from "../auth/session";
@@ -13,14 +13,19 @@ import { collectFormBody } from "../forms/answers";
 import { safeFormNext } from "../forms/access";
 import { formDirectory, tenantNameFor } from "../forms/directory";
 import { openForm } from "../forms/gate";
+import { addMyRun, myRunsCookie } from "../forms/my-runs";
+import { nextName } from "../workflows/names";
 import type { FormField, FormOptions } from "../workflows/types";
 
 export async function createForm() {
   const actor = await requireRole("editor");
-  const [workflow] = await getDb()
+  const db = getDb();
+  const taken = await db.select({ name: workflows.name }).from(workflows).where(like(workflows.name, "New form%"));
+  const name = nextName("New form", taken.map((row) => row.name));
+  const [workflow] = await db
     .insert(workflows)
     .values({
-      name: "Untitled form",
+      name,
       triggerType: "form",
       formFields: [{ key: "request", label: "Request", type: "textarea", required: true }],
       webhookToken: randomBytes(24).toString("base64url"),
@@ -55,7 +60,11 @@ export async function submitForm(token: string, formData: FormData) {
   const pickedTenant = fields.find((field) => field.type === "tenant" && field.key);
   const picked = pickedTenant ? body[pickedTenant.key] : undefined;
   const tenantId = (typeof picked === "string" ? picked : workflow.tenantId) || null;
-  const [run] = await db.insert(runs).values({ workflowId: workflow.id, status: "queued", startedBy: gate.user?.email ?? "", triggerPayload: { body }, tenantId }).returning();
+  const [run] = await db.insert(runs).values({ workflowId: workflow.id, status: "queued", source: "form", startedBy: gate.user?.email ?? "", triggerPayload: { body }, tenantId }).returning();
+  if (run) {
+    const jar = await cookies();
+    jar.set(myRunsCookie, addMyRun(jar.get(myRunsCookie)?.value, run.id), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 90 });
+  }
   if (options.wait && run) redirect(`/f/${token}/r/${run.id}`);
   const success = options.success?.trim() || `Submitted. Run ${run?.id ?? ""} is queued.`;
   redirect(`/f/${token}?notice=${encodeURIComponent(success)}`);

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { formLinkNote } from "@/lib/forms/access";
 import { staticChoices } from "@/lib/forms/parse";
-import type { FormAccess, FormField, FormOptions, OperationChoice } from "@/lib/workflows/types";
+import { showWhenOps, type FormAccess, type FormField, type FormOptions, type OperationChoice, type ShowWhenOp } from "@/lib/workflows/types";
 import { FormPreview } from "./form-preview";
 import { AppMark } from "./app-mark";
 import { Icon } from "./ui";
@@ -14,6 +14,11 @@ const fieldTypes: { value: FormField["type"]; label: string; short: string }[] =
   { value: "email", label: "Email", short: "Email" },
   { value: "number", label: "Number", short: "Number" },
   { value: "date", label: "Date", short: "Date" },
+  { value: "time", label: "Time", short: "Time" },
+  { value: "datetime", label: "Date and time", short: "When" },
+  { value: "url", label: "Web address", short: "URL" },
+  { value: "tel", label: "Phone", short: "Phone" },
+  { value: "rating", label: "Rating 1–5", short: "Rating" },
   { value: "password", label: "Password", short: "Secret" },
   { value: "checkbox", label: "Checkbox", short: "Check" },
   { value: "select", label: "Dropdown", short: "List" },
@@ -42,6 +47,20 @@ const fieldMarks: Record<FormField["type"], string> = {
   user: "M8 8.1a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6zM3.8 13.2c.5-2.1 2.1-3.2 4.2-3.2s3.7 1.1 4.2 3.2",
   tenant: "M3 13.4V4.2h6.2v9.2M9.2 7.2H13v6.2M5 6.4h2M5 8.8h2M10.4 9.4h1.4M10.4 11.4h1.4",
   heading: "M4 3.2v9.6M12 3.2v9.6M4 8h8",
+  time: "M8 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM8 5.4V8l1.8 1.2",
+  datetime: "M3.2 4.6h9.6v8H3.2zM3.2 7.4h9.6M6 3v2.6M10 3v2.6M8 9v1.6h1.4",
+  url: "M6.6 9.4l2.8-2.8M7 5.2l1-1a2.4 2.4 0 0 1 3.4 3.4l-1 1M9 10.8l-1 1a2.4 2.4 0 0 1-3.4-3.4l1-1",
+  tel: "M4.2 2.8h2l1 2.6-1.4 1a6.6 6.6 0 0 0 3.8 3.8l1-1.4 2.6 1v2a1.2 1.2 0 0 1-1.2 1.2A9.8 9.8 0 0 1 3 4a1.2 1.2 0 0 1 1.2-1.2z",
+  rating: "M8 2.8l1.6 3.3 3.6.5-2.6 2.5.6 3.6L8 11l-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z",
+};
+
+const showWhenLabels: Record<ShowWhenOp, string> = {
+  equals: "equals",
+  not_equals: "doesn't equal",
+  contains: "contains",
+  one_of: "is one of",
+  empty: "is empty",
+  not_empty: "is filled in",
 };
 
 const choiceTypes = new Set<FormField["type"]>(["select", "radio", "multiselect"]);
@@ -271,6 +290,7 @@ export function FormFieldInspector({
   field,
   fields,
   operations,
+  workflows = [],
   onChange,
   onRemove,
   onDuplicate,
@@ -278,6 +298,7 @@ export function FormFieldInspector({
   field: FormField;
   fields: FormField[];
   operations: OperationChoice[];
+  workflows?: { id: string; name: string }[];
   onChange: (patch: Partial<FormField>) => void;
   onRemove: () => void;
   onDuplicate: () => void;
@@ -355,7 +376,7 @@ export function FormFieldInspector({
         {textLike ? <TextRules field={field} onChange={onChange} /> : null}
         {field.type === "number" ? <NumberRules field={field} onChange={onChange} /> : null}
         {field.type === "heading" || field.type === "hidden" ? null : <ShowWhen field={field} fields={fields} onChange={onChange} />}
-        {choiceTypes.has(field.type) ? <DropdownSource field={field} operations={operations} onChange={onChange} /> : null}
+        {choiceTypes.has(field.type) ? <DropdownSource field={field} operations={operations} workflows={workflows} onChange={onChange} /> : null}
         {field.type === "user" || field.type === "tenant" ? <p className="hint">The list is the people or tenants the opener is allowed to see. On a public form it stays empty.</p> : null}
         {field.type === "password" ? <p className="hint">The value is stored on the run with the other answers. It is not shown in this preview.</p> : null}
         {field.type === "file" ? <p className="hint">Up to 4 MB. The workflow receives the file name, type, and contents.</p> : null}
@@ -442,7 +463,7 @@ function ShowWhen({ field, fields, onChange }: { field: FormField; fields: FormF
   return (
     <div className="grid gap-1.5 border-t border-line pt-3">
       <span className="label">Show this field when</span>
-      <select className="field" aria-label="Show when field" value={field.showWhen?.field ?? ""} onChange={(event) => onChange({ showWhen: event.target.value ? { field: event.target.value, equals: field.showWhen?.equals ?? "" } : undefined })}>
+      <select className="field" aria-label="Show when field" value={field.showWhen?.field ?? ""} onChange={(event) => onChange({ showWhen: event.target.value ? { field: event.target.value, equals: field.showWhen?.equals ?? "", op: field.showWhen?.op } : undefined })}>
         <option value="">Always</option>
         {others.map((item) => (
           <option key={item.key} value={item.key}>
@@ -450,13 +471,37 @@ function ShowWhen({ field, fields, onChange }: { field: FormField; fields: FormF
           </option>
         ))}
       </select>
-      {field.showWhen?.field ? <input className="field" aria-label="Show when value" placeholder="equals this value" value={field.showWhen.equals} onChange={(event) => onChange({ showWhen: { field: field.showWhen?.field ?? "", equals: event.target.value } })} /> : null}
-      <p className="hint">A checkbox equals yes when it is checked. Hidden required fields are not required.</p>
+      {field.showWhen?.field ? (
+        <div className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-1.5">
+          <select
+            className="field"
+            aria-label="Comparison"
+            value={field.showWhen.op ?? "equals"}
+            onChange={(event) => onChange({ showWhen: { field: field.showWhen?.field ?? "", equals: field.showWhen?.equals ?? "", op: event.target.value as ShowWhenOp } })}
+          >
+            {showWhenOps.map((op) => (
+              <option key={op} value={op}>
+                {showWhenLabels[op]}
+              </option>
+            ))}
+          </select>
+          {field.showWhen.op === "empty" || field.showWhen.op === "not_empty" ? null : (
+            <input
+              className="field"
+              aria-label="Show when value"
+              placeholder={field.showWhen.op === "one_of" ? "a, b, c" : "value"}
+              value={field.showWhen.equals}
+              onChange={(event) => onChange({ showWhen: { field: field.showWhen?.field ?? "", equals: event.target.value, op: field.showWhen?.op } })}
+            />
+          )}
+        </div>
+      ) : null}
+      <p className="hint">A checkbox is yes when it is checked. A multi-select contains each picked value. Hidden required fields are not required.</p>
     </div>
   );
 }
 
-function DropdownSource({ field, operations, onChange }: { field: FormField; operations: OperationChoice[]; onChange: (patch: Partial<FormField>) => void }) {
+function DropdownSource({ field, operations, workflows, onChange }: { field: FormField; operations: OperationChoice[]; workflows: { id: string; name: string }[]; onChange: (patch: Partial<FormField>) => void }) {
   const [query, setQuery] = useState("");
   const gets = operations.filter((operation) => operation.method.toUpperCase() === "GET" && !operation.path.includes("{"));
   const needle = query.trim().toLowerCase();
@@ -469,6 +514,22 @@ function DropdownSource({ field, operations, onChange }: { field: FormField; ope
         <span className="label">Choices</span>
         <textarea className="field font-mono" aria-label="Dropdown choices" rows={4} placeholder={"one per line\nor value|Label"} value={field.options ?? ""} onChange={(event) => onChange({ options: event.target.value })} />
       </label>
+      <div className="grid gap-1.5">
+        <label htmlFor="options-workflow" className="label">
+          Fill from a workflow
+        </label>
+        <select id="options-workflow" className="field" value={field.optionsWorkflowId ?? ""} onChange={(event) => onChange({ optionsWorkflowId: event.target.value })}>
+          <option value="">None</option>
+          {workflows.map((workflow) => (
+            <option key={workflow.id} value={workflow.id}>
+              {workflow.name}
+            </option>
+          ))}
+        </select>
+        <p className="hint">
+          Runs when someone opens the form (answers are kept for a minute). It should return a list, a list named options, or an output that is a list; items can be text or objects read with the label and value paths below. Takes priority over an action.
+        </p>
+      </div>
       <div className="grid gap-1.5">
         <span className="label">Fill from an action</span>
         {current ? (

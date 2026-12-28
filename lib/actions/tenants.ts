@@ -10,6 +10,8 @@ import { requireRole } from "../auth/session";
 import { getDb } from "../db/client";
 import { tenantMembers, tenantVariables, tenants, users } from "../db/schema";
 import { sealVariable, variableNamePattern } from "../variables/store";
+import { parseRecipients, reportSchedules } from "../reports/schedule";
+import { sendTenantReport } from "../reports/tenant";
 
 function slugify(name: string) {
   const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
@@ -87,4 +89,31 @@ export async function removeTenantMember(formData: FormData) {
   await getDb().delete(tenantMembers).where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)));
   await recordAudit(actor.email, "tenant.member_removed", userId, { tenantId });
   redirect(`/tenants/${tenantId}`);
+}
+
+export async function saveTenantReport(formData: FormData) {
+  const actor = await requireRole("editor");
+  const tenantId = String(formData.get("tenantId") ?? "");
+  if (!tenantId || !scopeAllows(await getScope(actor), tenantId)) redirect("/tenants");
+  const schedule = String(formData.get("schedule") ?? "off");
+  const recipients = parseRecipients(String(formData.get("recipients") ?? ""));
+  if (!(reportSchedules as readonly string[]).includes(schedule)) redirect(`/tenants/${tenantId}?error=Choose how often to send the report`);
+  if (schedule !== "off" && recipients.length === 0) redirect(`/tenants/${tenantId}?error=Add at least one email address for the report`);
+  await getDb().update(tenants).set({ reportSchedule: schedule, reportRecipients: recipients.join(", ") }).where(eq(tenants.id, tenantId));
+  await recordAudit(actor.email, "tenant.report_set", tenantId, { schedule, recipients: recipients.length });
+  revalidatePath(`/tenants/${tenantId}`);
+  redirect(`/tenants/${tenantId}?notice=Report settings saved`);
+}
+
+export async function sendTenantReportNow(tenantId: string) {
+  const actor = await requireRole("operator");
+  if (!scopeAllows(await getScope(actor), tenantId)) redirect("/tenants");
+  let sent = 0;
+  try {
+    sent = await sendTenantReport(tenantId);
+  } catch (error) {
+    redirect(`/tenants/${tenantId}?error=${encodeURIComponent(error instanceof Error ? error.message : "The report couldn't be sent")}`);
+  }
+  await recordAudit(actor.email, "tenant.report_sent", tenantId, { recipients: sent });
+  redirect(`/tenants/${tenantId}?notice=${encodeURIComponent(`Report sent to ${sent} ${sent === 1 ? "address" : "addresses"}.`)}`);
 }

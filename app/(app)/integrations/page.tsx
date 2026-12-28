@@ -24,6 +24,16 @@ export default async function IntegrationsPage() {
       workflowCount: sql<number>`(select count(distinct s.workflow_id)::int from workflow_steps s join operations o on o.id = s.operation_id where o.integration_id = "integrations"."id")`,
       credentialCount: sql<number>`(select count(*)::int from credentials c where c.integration_id = "integrations"."id")`,
       catalogSlug: integrations.catalogSlug,
+      lastCall: sql<{ status: string; error: string | null; at: string } | null>`(
+        select json_build_object('status', rs.status, 'error', rs.error, 'at', r.created_at)
+        from run_steps rs
+        join runs r on r.id = rs.run_id
+        join workflow_steps ws on ws.workflow_id = r.workflow_id and ws.step_key = rs.step_key
+        join operations o on o.id = ws.operation_id
+        where o.integration_id = "integrations"."id" and rs.status in ('succeeded', 'failed')
+        order by r.created_at desc
+        limit 1
+      )`,
     })
     .from(integrations)
     .orderBy(desc(integrations.createdAt));
@@ -73,6 +83,7 @@ export default async function IntegrationsPage() {
               workflowCount: integration.workflowCount,
               credentialCount: integration.credentialCount,
               authOptional: integration.catalogSlug ? findCatalogApp(integration.catalogSlug)?.authOptional === true : false,
+              lastCall: integration.lastCall ? { status: integration.lastCall.status, error: integration.lastCall.error, at: new Date(integration.lastCall.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) } : null,
               iconSrc: appIconSrc({
                 id: integration.id,
                 iconUrl: integration.iconUrl,

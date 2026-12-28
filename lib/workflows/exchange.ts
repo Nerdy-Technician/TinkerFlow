@@ -52,6 +52,7 @@ async function exportedWorkflows(): Promise<{ id: string; workflow: PortableWork
       maxConcurrent: workflow.maxConcurrent,
       webhookResponse: workflow.webhookResponse,
       pollIntervalSeconds: workflow.pollIntervalSeconds,
+      minutesSaved: workflow.minutesSaved,
       steps: steps
         .filter((step) => step.workflowId === workflow.id)
         .map((step) => ({

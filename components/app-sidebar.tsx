@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { isEditorPath, SideNav } from "./side-nav";
 import { ThemeToggle } from "./theme-toggle";
 
-export function AppSidebar({ instanceName, account }: { instanceName: string; account: React.ReactNode }) {
+export function AppSidebar({ instanceName, account, status, badges = {} }: { instanceName: string; account: React.ReactNode; status?: { full: React.ReactNode; compact: React.ReactNode }; badges?: Record<string, number> }) {
   const compact = isEditorPath(usePathname());
   if (compact) {
     return (
@@ -14,8 +14,11 @@ export function AppSidebar({ instanceName, account }: { instanceName: string; ac
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/icon.svg" alt="TinkerFlow" className="h-7 w-7" />
         </Link>
-        <SideNav compact />
-        <div className="mt-auto">{account}</div>
+        <SideNav compact badges={badges} />
+        <div className="mt-auto grid justify-items-center gap-2">
+          {status?.compact}
+          {account}
+        </div>
       </aside>
     );
   }
@@ -27,9 +30,10 @@ export function AppSidebar({ instanceName, account }: { instanceName: string; ac
       </Link>
       {instanceName !== "TinkerFlow" ? <p className="truncate px-3 pt-3 text-[11px] font-medium text-nav-muted">{instanceName}</p> : null}
       <div className="px-2 py-3">
-        <SideNav />
+        <SideNav badges={badges} />
       </div>
       <div className="mt-auto grid gap-3 border-t border-nav-line p-3">
+        {status?.full}
         <ThemeToggle />
         {account}
       </div>

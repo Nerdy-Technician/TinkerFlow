@@ -10,6 +10,7 @@ import { Icon, type IconName } from "./ui";
 export type CanvasStep = {
   key: string;
   label: string;
+  detail?: string;
   iconSrc?: string | null;
   appName?: string;
   mark?: IconName;
@@ -28,6 +29,7 @@ export type DragPayload = { kind: "action"; operationId: string } | { kind: "bui
 
 type TileData = {
   label: string;
+  detail?: string;
   iconSrc?: string | null;
   appName?: string;
   mark?: IconName;
@@ -96,6 +98,7 @@ export function FlowCanvas({
           position: { x: step.x, y: step.y },
           data: {
             label: step.label,
+            detail: step.detail,
             iconSrc: step.iconSrc,
             appName: step.appName,
             mark: step.mark,
@@ -241,7 +244,10 @@ function TileNodeView({ data }: NodeProps<TileNode>) {
           <AppMark src={data.iconSrc} name={data.appName ?? data.label} className="h-7 w-7 !border-0 !p-0" />
         )}
       </div>
-      <span className={`pointer-events-none absolute top-[50px] w-36 text-center text-[11px] leading-tight break-words ${data.selected ? "font-medium text-ink" : "text-muted"}`}>{data.label}</span>
+      <span className={`pointer-events-none absolute top-[50px] grid w-40 justify-items-center gap-0.5 text-center text-[11px] leading-tight [overflow-wrap:anywhere] ${data.selected ? "text-ink" : "text-muted"}`}>
+        <span className={data.selected ? "font-medium" : ""}>{data.label}</span>
+        {data.detail && data.detail !== data.label ? <span className="text-[10px] text-muted">{data.detail}</span> : null}
+      </span>
       <Handle type="source" position={Position.Right} className={handleClass} style={{ top: 22 }} />
     </div>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashPassword, isOidcConfigured, signInOrBootstrap, verifyPassword } from "./login";
+import { hashPassword, isOidcConfigured, signInLocal, verifyPassword } from "./login";
 
 describe("local login", () => {
   it("accepts the password that was hashed", async () => {
@@ -8,41 +8,15 @@ describe("local login", () => {
     expect(await verifyPassword("wrong", hash)).toBe(false);
   });
 
-  it("creates the first user and then requires that password", async () => {
-    const users: { email: string; passwordHash: string }[] = [];
-    const created = await signInOrBootstrap(
-      { email: "ada@example.com", password: "bench-lamp" },
-      {
-        countUsers: async () => users.length,
-        findByEmail: async (email) => users.find((user) => user.email === email) ?? null,
-        createUser: async (user) => {
-          users.push(user);
-          return user;
-        },
-      },
-    );
-    expect(created?.email).toBe("ada@example.com");
-    expect(users[0]?.passwordHash).not.toContain("bench-lamp");
+  it("signs in an existing user with the right password only", async () => {
+    const store = { findByEmail: async (email: string) => (email === "ada@example.com" ? { email, passwordHash: await hashPassword("bench-lamp-lantern") } : null) };
+    expect(await signInLocal({ email: " Ada@Example.com ", password: "bench-lamp-lantern" }, store)).toEqual({ email: "ada@example.com" });
+    expect(await signInLocal({ email: "ada@example.com", password: "wrong" }, store)).toBeNull();
+  });
 
-    const again = await signInOrBootstrap(
-      { email: "ada@example.com", password: "bench-lamp" },
-      {
-        countUsers: async () => users.length,
-        findByEmail: async (email) => users.find((user) => user.email === email) ?? null,
-        createUser: async (user) => user,
-      },
-    );
-    expect(again?.email).toBe("ada@example.com");
-
-    const stranger = await signInOrBootstrap(
-      { email: "other@example.com", password: "nope" },
-      {
-        countUsers: async () => users.length,
-        findByEmail: async () => null,
-        createUser: async (user) => user,
-      },
-    );
-    expect(stranger).toBeNull();
+  it("never creates an account, even on an empty instance", async () => {
+    // The first admin is created by the first-run wizard, not by the sign-in form.
+    expect(await signInLocal({ email: "first@example.com", password: "anything-at-all" }, { findByEmail: async () => null })).toBeNull();
   });
 });
 

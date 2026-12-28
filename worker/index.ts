@@ -4,6 +4,7 @@ import { applyMigrations } from "../lib/db/migrate";
 import { enqueueDueCrons, enqueueDueMail, enqueueDuePolls, claimNextRunId, processClaimedRun } from "../lib/runs/process";
 import { beat, pruneExpiredRuns } from "../lib/runs/maintenance";
 import { parseWorkerLabels } from "../lib/runs/pools";
+import { sendDueReports } from "../lib/reports/tenant";
 
 loadLocalEnv();
 
@@ -24,6 +25,7 @@ async function loop() {
   let lastPrune = 0;
   let lastCronMinute = -1;
   let lastWatch = 0;
+  let lastReports = 0;
   console.log(`TinkerFlow worker ${workerId.slice(0, 8)} watching ${pools.central ? "unlabeled workflows" : labelText || "no pools"}`);
   for (;;) {
     const now = new Date();
@@ -55,6 +57,14 @@ async function loop() {
         return 0;
       });
       if (polled + mailed > 0) console.log(`queued ${polled + mailed} watched run${polled + mailed === 1 ? "" : "s"}`);
+    }
+    if (now.getTime() - lastReports >= 5 * 60_000) {
+      lastReports = now.getTime();
+      const sent = await sendDueReports(now).catch((error: unknown) => {
+        console.error("tenant reports failed", error);
+        return 0;
+      });
+      if (sent > 0) console.log(`sent ${sent} tenant report${sent === 1 ? "" : "s"}`);
     }
     const runId = await claimNextRunId();
     if (runId) {

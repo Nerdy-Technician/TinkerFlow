@@ -123,6 +123,7 @@ export default async function StoreAppPage({ params, searchParams }: { params: P
             version={app.spec.kind === "published" ? app.spec.version : undefined}
             defaultHeader={app.auth.header}
             specNeedsAuth={app.spec.kind === "hosted" && app.spec.specNeedsAuth}
+            cloud={app.cloud === true}
             canInstall={canInstall}
           />
         </div>

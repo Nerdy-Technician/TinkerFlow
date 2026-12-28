@@ -1,4 +1,4 @@
-import { edgeOutcomes, triggerTypes, type EdgeDraft, type EdgeOutcome, type TriggerType } from "./types";
+import { edgeOutcomes, triggerTypes, type EdgeDraft, type EdgeOutcome, type FormField, type FormOptions, type TriggerType } from "./types";
 
 export type PortableStep = {
   stepKey: string;
@@ -25,6 +25,9 @@ export type PortableWorkflow = {
   maxConcurrent?: number;
   webhookResponse?: string;
   pollIntervalSeconds?: number;
+  minutesSaved?: number;
+  formFields?: FormField[];
+  formOptions?: FormOptions;
   steps: PortableStep[];
   edges: EdgeDraft[];
 };
@@ -87,6 +90,7 @@ function readWorkflow(value: unknown): PortableWorkflow {
     maxConcurrent: numberOrUndefined(record.maxConcurrent),
     webhookResponse: record.webhookResponse === "step" ? "step" : "immediate",
     pollIntervalSeconds: numberOrUndefined(record.pollIntervalSeconds),
+    minutesSaved: numberOrUndefined(record.minutesSaved),
     steps,
     edges,
   };

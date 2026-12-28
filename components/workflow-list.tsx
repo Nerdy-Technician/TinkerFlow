@@ -5,6 +5,7 @@ import { useState } from "react";
 import { folderTree, normalizeFolder, type FolderNode } from "@/lib/workflows/folders";
 import { filterWorkflows, type ListFilter } from "@/lib/workflows/list-filter";
 import { AppMark } from "./app-mark";
+import { RunActivity } from "./run-activity";
 import { Icon, StatusBadge, type IconName } from "./ui";
 
 export type WorkflowRow = {
@@ -16,6 +17,7 @@ export type WorkflowRow = {
   apps: { id: string; name: string; iconSrc: string | null }[];
   lastRun: { id: string; status: string; when: string; at: string } | null;
   runCount: number;
+  activity?: { day: string; succeeded: number; failed: number }[];
   folder?: string;
   tags?: string[];
   template?: boolean;
@@ -34,7 +36,7 @@ const filterLabels: Record<(typeof filters)[number], string> = {
   template: "Templates",
 };
 const triggerIcons: Record<string, IconName> = { manual: "hand", webhook: "hook", cron: "clock", form: "upload", error: "bolt", poll: "history", imap: "hook" };
-const columns = "md:grid-cols-[1.5rem_minmax(0,1fr)_10rem_9rem_5rem_8rem]";
+const columns = "md:grid-cols-[1.5rem_minmax(0,1fr)_10rem_9rem_5rem_8rem] xl:grid-cols-[1.5rem_minmax(0,1fr)_10rem_9rem_4.5rem_4rem_8rem]";
 
 export function WorkflowList({
   workflows,
@@ -42,12 +44,14 @@ export function WorkflowList({
   deleteAction,
   moveAction,
   initialStatus = "all",
+  initialEmpty = false,
 }: {
   workflows: WorkflowRow[];
   canEdit?: boolean;
   deleteAction?: (formData: FormData) => void | Promise<void>;
   moveAction?: (formData: FormData) => void | Promise<void>;
   initialStatus?: ListFilter["status"];
+  initialEmpty?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<(typeof filters)[number]>("all");
@@ -55,6 +59,7 @@ export function WorkflowList({
   const [apps, setApps] = useState<string[]>([]);
   const [tag, setTag] = useState("");
   const [status, setStatus] = useState<ListFilter["status"]>(initialStatus);
+  const [empty, setEmpty] = useState(initialEmpty);
   const [selected, setSelected] = useState<string[]>([]);
   const [moveTo, setMoveTo] = useState("");
   const tree = folderTree(workflows.map((workflow) => workflow.folder ?? ""));
@@ -63,13 +68,45 @@ export function WorkflowList({
   const allTags = [...new Set(workflows.flatMap((workflow) => workflow.tags ?? []))].sort();
   const shown = filterWorkflows(
     workflows.map((workflow) => ({ ...workflow, lastStatus: workflow.lastRun?.status ?? null })),
-    { folder, apps, trigger: filter, tag, status, query },
+    { folder, apps, trigger: filter, tag, status, query, empty },
   );
   // Bulk actions only touch rows that are still visible after filtering.
   const chosen = selected.filter((id) => shown.some((workflow) => workflow.id === id));
-  const filtering = folder !== null || apps.length > 0 || filter !== "all" || tag !== "" || status !== "all" || query.trim() !== "";
+  const filtering = folder !== null || apps.length > 0 || filter !== "all" || tag !== "" || status !== "all" || query.trim() !== "" || empty;
+  const failing = workflows.filter((workflow) => workflow.lastRun?.status === "failed").length;
+  const scheduled = workflows.filter((workflow) => workflow.trigger === "cron").length;
+  const emptyCount = workflows.filter((workflow) => workflow.stepCount === 0).length;
+  const totalRuns = workflows.reduce((sum, workflow) => sum + workflow.runCount, 0);
+  const clear = () => {
+    setQuery("");
+    setFilter("all");
+    setFolder(null);
+    setApps([]);
+    setTag("");
+    setStatus("all");
+    setEmpty(false);
+  };
+  const tiles = [
+    { label: "Workflows", value: workflows.length, active: !filtering, onClick: clear },
+    { label: "Failing", value: failing, tone: failing > 0 ? "text-bad" : "", active: status === "failed" && filter === "all" && !empty, onClick: () => { clear(); setStatus("failed"); } },
+    { label: "Scheduled", value: scheduled, active: filter === "cron" && status === "all" && !empty, onClick: () => { clear(); setFilter("cron"); } },
+    { label: "Empty", value: emptyCount, tone: emptyCount > 0 ? "text-warn" : "", active: empty && filter === "all" && status === "all", onClick: () => { clear(); setEmpty(true); } },
+  ];
 
   return (
+    <div className="grid gap-5">
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-5">
+      {tiles.map((tile) => (
+        <button key={tile.label} type="button" onClick={tile.onClick} aria-pressed={tile.active} className={`bg-surface px-4 py-3 text-left hover:bg-sunken/60 ${tile.active ? "!bg-ember/5 shadow-[inset_0_-2px_0_var(--ember)]" : ""}`}>
+          <span className="eyebrow block">{tile.label}</span>
+          <span className={`mt-1 block font-mono text-xl font-medium ${tile.tone ?? ""}`}>{tile.value}</span>
+        </button>
+      ))}
+      <Link href="/runs" className="bg-surface px-4 py-3 hover:bg-sunken/60">
+        <span className="eyebrow block">Runs</span>
+        <span className="mt-1 block font-mono text-xl font-medium">{totalRuns}</span>
+      </Link>
+    </div>
     <div className="grid items-start gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]">
       <nav className="panel grid gap-0.5 p-2" aria-label="Folders">
         <FolderButton label="All workflows" count={workflows.length} active={folder === null} onClick={() => setFolder(null)} icon="flow" />
@@ -130,19 +167,12 @@ export function WorkflowList({
           <option value="succeeded">Succeeded</option>
           <option value="never">Never run</option>
         </select>
+        <label className="flex items-center gap-1.5 text-[13px]">
+          <input type="checkbox" className="accent-[var(--ember)]" checked={empty} onChange={(event) => setEmpty(event.target.checked)} />
+          Empty only
+        </label>
         {filtering ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              setQuery("");
-              setFilter("all");
-              setFolder(null);
-              setApps([]);
-              setTag("");
-              setStatus("all");
-            }}
-          >
+          <button type="button" className="btn btn-ghost btn-sm" onClick={clear}>
             Clear
           </button>
         ) : null}
@@ -196,6 +226,9 @@ export function WorkflowList({
         <span className="eyebrow">Workflow</span>
         <span className="eyebrow">Trigger</span>
         <span className="eyebrow">Last run</span>
+        <span className="eyebrow hidden xl:block" title="Runs per day, last 14 days">
+          14 days
+        </span>
         <span className="eyebrow text-right">Runs</span>
         <span />
       </div>
@@ -232,7 +265,14 @@ export function WorkflowList({
                   )}
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-medium group-hover:text-ember">{workflow.name}</span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[13px] font-medium group-hover:text-ember">{workflow.name}</span>
+                    {workflow.stepCount === 0 ? (
+                      <span className="shrink-0 rounded border border-warn/40 bg-warn/10 px-1 font-mono text-[10px] text-warn" title="No steps yet. A run would do nothing.">
+                        empty
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="block truncate text-xs text-muted">
                     {workflow.stepCount === 1 ? "1 step" : `${workflow.stepCount} steps`}
                     {workflow.folder ? ` · ${workflow.folder}` : ""}
@@ -257,6 +297,7 @@ export function WorkflowList({
                   <span className="text-xs text-muted">Never run</span>
                 )}
               </span>
+              <span className="hidden xl:block">{workflow.activity ? <RunActivity days={workflow.activity} /> : null}</span>
               <Link href={`/workflows/${workflow.id}/runs`} className="relative z-10 font-mono text-xs text-muted hover:text-ink md:text-right">
                 {workflow.runCount}
               </Link>
@@ -285,6 +326,7 @@ export function WorkflowList({
         ))}
       </ul>
     </section>
+    </div>
     </div>
   );
 }

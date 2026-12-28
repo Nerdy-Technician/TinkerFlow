@@ -1,7 +1,8 @@
 import type { AuthType } from "../credentials/store";
 import { homelabPacks } from "../packs/homelab";
+import { mspPacks } from "../packs/msp";
 
-export const categories = ["Media", "Media automation", "Photos & documents", "Network & DNS", "Dev & CI", "Infrastructure", "Security & identity", "Home & productivity"] as const;
+export const categories = ["Media", "Media automation", "Photos & documents", "Network & DNS", "Dev & CI", "Infrastructure", "Security & identity", "Home & productivity", "MSP tools"] as const;
 export type Category = (typeof categories)[number];
 
 export type CatalogSpec =
@@ -16,7 +17,8 @@ export type Audience = (typeof audiences)[number];
 // How a pack presents one of its spec's operations.
 export type PackAction = { label: string; description?: string; featured?: boolean };
 
-export type CatalogAuth = { type: AuthType; header?: string; username?: string; tokenPath?: string; hint: string };
+// tokenPath is relative to the app's host; tokenUrl is a full address, where {host} is the app's host.
+export type CatalogAuth = { type: AuthType; header?: string; username?: string; tokenPath?: string; tokenUrl?: string; scope?: string; audience?: string; hint: string };
 
 export type CatalogApp = {
   slug: string;
@@ -34,6 +36,9 @@ export type CatalogApp = {
   audience?: Audience[];
   // Works without a credential (public ntfy topics, Healthchecks pings), so a missing one isn't a setup problem.
   authOptional?: boolean;
+  // A hosted service rather than something on your own network: the store unticks "private network",
+  // and fills in hostExample when it isn't a per-company placeholder.
+  cloud?: boolean;
 };
 
 const dash = (slug: string) => ({ source: "dashboard" as const, slug, format: "svg" as const });
@@ -444,6 +449,43 @@ export const catalog: CatalogApp[] = [
     auth: { type: "apiKey", header: "X-API-KEY", hint: "Settings → Global Settings → API Keys." },
     hostExample: "https://api.rmm.example.com",
     notes: ["Turn Swagger on first: add SWAGGER_ENABLED = True to local_settings.py and restart. Use the API host, not the web UI host."],
+    audience: ["homelab", "msp"],
+    actions: {
+      agents_retrieve: { label: "List agents", description: "Every agent with its client, site, status and last seen time. Filter by client or site with query parameters.", featured: true },
+      agents_retrieve_2: { label: "Get agent", description: "One agent's details: OS, hardware, logged-in user, checks and patches.", featured: true },
+      agents_cmd_create: { label: "Run a command", description: "Runs a shell command (cmd, PowerShell or bash) on the agent and returns the output.", featured: true },
+      agents_runscript_create: { label: "Run a script", description: "Runs a saved script on the agent, with arguments and a timeout; can wait for the output.", featured: true },
+      agents_reboot_create: { label: "Reboot agent", description: "Reboots now; PATCH to schedule a reboot instead." },
+      agents_reboot_partial_update: { label: "Schedule a reboot" },
+      agents_shutdown_create: { label: "Shut down agent" },
+      agents_ping_retrieve: { label: "Ping agent", description: "Checks whether the agent answers right now." },
+      agents_wol_create: { label: "Wake on LAN" },
+      agents_maintenance_bulk_create: { label: "Set maintenance mode", description: "Turns maintenance mode on or off for agents, a site or a client, so alerts pause." },
+      agents_notes_create_2: { label: "Add agent note" },
+      agents_eventlog_retrieve: { label: "Get event log", description: "Windows event log entries of a type (System, Application, Security) for a number of days." },
+      agents_checks_retrieve: { label: "List agent's checks" },
+      agents_tasks_retrieve: { label: "List agent's tasks" },
+      agents_installer_create: { label: "Make an installer", description: "Generates an agent installer for a client and site." },
+      clients_retrieve: { label: "List clients", featured: true },
+      clients_create: { label: "Create client", description: "A client with its first site." },
+      clients_sites_retrieve: { label: "List sites" },
+      clients_sites_create: { label: "Create site" },
+      scripts_retrieve: { label: "List scripts", description: "Saved scripts with their ids, for Run a script." },
+      alerts_partial_update: { label: "List alerts", description: "Alerts filtered by client, severity, time range and whether they're resolved (Tactical uses PATCH for this search).", featured: true },
+      alerts_update: { label: "Resolve or snooze alert", description: "Sets an alert resolved, snoozed or unsnoozed." },
+      alerts_bulk_create: { label: "Resolve alerts in bulk" },
+      checks_run_create: { label: "Run checks now", description: "Runs every check on the agent." },
+      checks_reset_create: { label: "Reset a check", description: "Clears a failing check back to passing." },
+      checks_resetall_create: { label: "Reset all checks" },
+      software_retrieve_2: { label: "List installed software", description: "Software installed on one agent." },
+      software_create_2: { label: "Install software", description: "Installs a Chocolatey package on the agent." },
+      winupdate_retrieve: { label: "List Windows updates", description: "Pending and installed updates for one agent." },
+      winupdate_scan_create: { label: "Scan for updates" },
+      winupdate_install_create: { label: "Install approved updates" },
+      services_retrieve: { label: "List services" },
+      services_create: { label: "Start, stop or restart a service", description: "Service name in the path, action (start, stop, restart) in the body." },
+      tasks_run_create: { label: "Run a task now" },
+    },
   },
   {
     slug: "patchmon",
@@ -759,6 +801,7 @@ export const catalog: CatalogApp[] = [
     notes: ["The spec is fully dereferenced and large. Self-hosted Sentry and sentry.io use the same paths."],
   },
   ...homelabPacks,
+  ...mspPacks,
 ];
 
 export function findCatalogApp(slug: string): CatalogApp | undefined {

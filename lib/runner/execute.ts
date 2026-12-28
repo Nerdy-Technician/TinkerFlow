@@ -1,3 +1,5 @@
+import type { AiAnswer, AiRequest } from "./ai";
+import type { AgentResult, ProposedCall } from "./agent";
 import { needsRefresh, parseTokenResponse, type OAuthTokens } from "../oauth/code";
 import { redactText, redactValue } from "./redact";
 import { branchNodes, orderNodes, runJavaScript, runPython, transformStep } from "./builtin";
@@ -18,6 +20,7 @@ export type IntegrationAuth =
       clientId: string;
       clientSecret: string;
       scope?: string;
+      audience?: string;
     }
   | {
       type: "oauth2_authorization_code";
@@ -84,7 +87,7 @@ export type RunEdge = {
 };
 
 export type RunResult = {
-  status: "succeeded" | "failed" | "waiting";
+  status: "succeeded" | "failed" | "waiting" | "cancelled";
   steps: StepResult[];
   error: string | null;
   waitKey?: string;
@@ -116,13 +119,21 @@ type RunOptions = {
   sendWebhook?: (message: { credentialId: string; title: string; text: string }) => Promise<void>;
   runSsh?: (command: { host: string; port: number; username: string; privateKey: string; command: string; allowPrivateNetwork: boolean }) => Promise<string>;
   querySql?: (query: { connectionString: string; sql: string; params: unknown[]; allowPrivateNetwork: boolean }) => Promise<unknown>;
-  completeAi?: (prompt: { apiKey: string; model: string; prompt: string }) => Promise<string>;
+  completeAi?: (prompt: AiRequest & { allowPrivateNetwork?: boolean }) => Promise<AiAnswer>;
   onResponse?: (response: { status: number; body: unknown }) => void | Promise<void>;
   seed?: Record<string, { json: unknown }>;
   startAt?: string;
   done?: string[];
   decisions?: Record<string, "approved" | "rejected">;
+  // Agent steps: think with read-only actions, propose changes, run the approved ones.
+  runAgent?: (request: { stepKey: string; config: Record<string, unknown>; goal: string; system: string }) => Promise<AgentResult>;
+  runProposals?: (calls: ProposedCall[]) => Promise<{ label: string; ok: boolean; result: unknown }[]>;
+  proposals?: Record<string, ProposedCall[]>;
+  // Checked before each step, including each pass of a loop. A step already running finishes first.
+  cancelled?: () => boolean | Promise<boolean>;
 };
+
+const CANCELLED = "Cancelled before the next step";
 
 // What a run returns is what gets stored, so every step's output, body and
 // error is redacted here. Steps inside the run still see the real values.
@@ -152,10 +163,12 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
   const context: TemplateContext = { trigger: options.trigger, steps: { ...(options.seed ?? {}) }, vars: options.vars ?? {} };
   const steps: StepResult[] = [];
   const run = (step: RunStep) => attemptStep(step, context, tokens, options);
+  const stopRequested = async () => (options.cancelled ? Boolean(await options.cancelled()) : false);
 
   if (!options.edges || options.edges.length === 0) {
     const start = options.startAt ? Math.max(0, options.steps.findIndex((step) => step.key === options.startAt)) : 0;
     for (const step of options.steps.slice(start)) {
+      if (await stopRequested()) return { status: "cancelled", steps, error: CANCELLED };
       const result = await run(step);
       steps.push(result);
       if (result.status === "waiting") return { status: "waiting", steps, error: null, waitKey: step.key };
@@ -165,7 +178,19 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
   }
 
   const byKey = new Map(options.steps.map((step) => [step.key, step]));
+  const CANCEL = Symbol("cancel");
   const done = new Set<string>();
+  // Join steps set to wait for every branch sit here until all their sources have run.
+  const joins = new Set<string>();
+  const releaseJoins = (force: boolean) => {
+    for (const join of joins) {
+      const sources = incomingSources(options.edges ?? [], join);
+      if (!force && !sources.every((source) => source === "trigger" || done.has(source))) continue;
+      joins.delete(join);
+      queue.push(join);
+      if (force) return;
+    }
+  };
   const queue: string[] = [];
   const follow = (from: string, outcome: "succeeded" | "failed" | "trigger", result?: StepResult) => {
     let handled = false;
@@ -184,7 +209,9 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
         outcome === "trigger" || edge.on === "always" || (edge.on === "success") === (outcome === "succeeded");
       if (!matches) continue;
       if (outcome === "failed") handled = true;
-      if (evaluateCondition(edge.condition, context) && !done.has(edge.to) && !queue.includes(edge.to)) queue.push(edge.to);
+      if (!evaluateCondition(edge.condition, context) || done.has(edge.to) || queue.includes(edge.to)) continue;
+      if (waitsForAll(byKey.get(edge.to))) joins.add(edge.to);
+      else queue.push(edge.to);
     }
     return handled;
   };
@@ -201,24 +228,44 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
     if ((step.kind ?? "action") === "loop" && result.status === "succeeded") {
       const items = Array.isArray(result.json) ? result.json : [];
       const body = orderNodes(branchNodes(options.edges ?? [], key, "each"), options.edges ?? []);
-      const collected: unknown[] = [];
-      for (const item of items) {
-        context.item = item;
-        let last: unknown = item;
-        for (const bodyKey of body) {
-          const bodyStep = byKey.get(bodyKey);
-          if (!bodyStep) continue;
-          const bodyResult = await run(bodyStep);
-          steps.push(bodyResult);
-          last = bodyResult.json;
-          if (bodyResult.status === "failed") {
-            context.item = undefined;
-            return bodyResult;
+      const { batchSize, concurrency } = loopSettings(step.config);
+      const passes = batchSize > 1 ? chunk(items, batchSize) : items;
+      const collected: unknown[] = new Array(passes.length);
+      let failure: StepResult | null = null;
+      let cancelled = false;
+      let next = 0;
+      let lastPass: TemplateContext | null = null;
+      // Each pass gets its own copy of the context, so passes running side by side don't see each other's steps.
+      const worker = async () => {
+        while (next < passes.length && !failure && !cancelled) {
+          const index = next++;
+          if (await stopRequested()) {
+            cancelled = true;
+            return;
           }
+          const pass: TemplateContext = { ...context, steps: { ...context.steps }, item: passes[index] };
+          let last: unknown = passes[index];
+          for (const bodyKey of body) {
+            const bodyStep = byKey.get(bodyKey);
+            if (!bodyStep) continue;
+            const bodyResult = await attemptStep(bodyStep, pass, tokens, options);
+            steps.push(bodyResult);
+            last = bodyResult.json;
+            if (bodyResult.status === "failed") {
+              failure ??= bodyResult;
+              return;
+            }
+          }
+          collected[index] = last;
+          if (index === passes.length - 1) lastPass = pass;
         }
-        collected.push(last);
-      }
-      context.item = undefined;
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, passes.length)) }, worker));
+      if (failure) return failure;
+      if (cancelled) return CANCEL;
+      // Later steps that read a body step see its result from the last pass, as before.
+      const finalPass = lastPass as TemplateContext | null;
+      if (finalPass) for (const bodyKey of body) if (finalPass.steps?.[bodyKey]) context.steps![bodyKey] = finalPass.steps[bodyKey];
       result.json = collected;
       context.steps![key] = { json: collected, status: undefined };
     }
@@ -231,9 +278,14 @@ async function runGraph(options: RunOptions, tokens: Map<string, string>): Promi
   } else {
     follow("trigger", "trigger");
   }
-  while (queue.length > 0) {
+  while (queue.length > 0 || joins.size > 0) {
+    releaseJoins(false);
+    // Nothing else can run, so any branch a join still waits on was skipped: let the join go ahead.
+    if (queue.length === 0) releaseJoins(true);
+    if (await stopRequested()) return { status: "cancelled", steps, error: CANCELLED };
     const key = queue.shift()!;
     const result = await runOne(key);
+    if (result === CANCEL) return { status: "cancelled", steps, error: CANCELLED };
     if (!result) continue;
     if (result.status === "waiting") return { status: "waiting", steps, error: null, waitKey: key };
     const handled = follow(key, result.status, result);
@@ -303,6 +355,49 @@ async function runStep(
   };
 
   const kind = step.kind ?? "action";
+  if (kind === "agent") {
+    const request = { method: "AGENT", url: "agent", headers: {} };
+    const decision = options.decisions?.[step.key];
+    try {
+      if (decision === "rejected") {
+        return timed({ key: step.key, status: "failed", request, responseStatus: null, responseBody: null, json: { approved: false }, error: "The proposed changes were rejected." });
+      }
+      if (decision === "approved") {
+        if (!options.runProposals) throw new Error("Approved changes can't run here.");
+        const results = await options.runProposals(options.proposals?.[step.key] ?? []);
+        const failed = results.filter((result) => !result.ok);
+        return timed({
+          key: step.key,
+          status: failed.length > 0 ? "failed" : "succeeded",
+          request,
+          responseStatus: null,
+          responseBody: null,
+          json: { approved: true, results },
+          error: failed.length > 0 ? `${failed.length} of ${results.length} approved changes failed: ${failed.map((result) => result.label).join(", ")}` : null,
+        });
+      }
+      if (!options.runAgent) throw new Error("The agent step isn't available in this run.");
+      const config = step.config ?? {};
+      const outcome = await options.runAgent({
+        stepKey: step.key,
+        config,
+        goal: String(renderTemplate(config.goal ?? "", context) ?? ""),
+        system: config.system ? String(renderTemplate(config.system, context) ?? "") : "",
+      });
+      // Nothing to change: done. Otherwise wait for a person to approve the proposals.
+      return timed({
+        key: step.key,
+        status: outcome.proposed.length > 0 ? "waiting" : "succeeded",
+        request,
+        responseStatus: null,
+        responseBody: null,
+        json: { summary: outcome.summary, proposed: outcome.proposed, calls: outcome.calls, waiting: outcome.proposed.length > 0 },
+        error: null,
+      });
+    } catch (error) {
+      return timed({ key: step.key, status: "failed", request, responseStatus: null, responseBody: null, json: null, error: error instanceof Error ? error.message : "The agent failed." });
+    }
+  }
   if (kind === "approval") {
     const decision = options.decisions?.[step.key];
     if (!decision) {
@@ -448,6 +543,10 @@ async function runKind(kind: string, step: RunStep, context: TemplateContext, op
     return { waited: seconds };
   }
   if (kind === "http") return requestHttp(config, context, options);
+  if (kind === "join") {
+    const sources = incomingSources(options.edges ?? [], step.key).filter((source) => source !== "trigger" && context.steps?.[source] !== undefined);
+    return Object.fromEntries(sources.map((source) => [source, context.steps?.[source]?.json]));
+  }
   if (kind === "workflow") {
     if (!options.runWorkflow) throw new Error("Sub-workflows are not available in this run.");
     if ((options.depth ?? 0) >= 5) throw new Error("A workflow called itself too many times.");
@@ -502,12 +601,19 @@ async function runKind(kind: string, step: RunStep, context: TemplateContext, op
   }
   if (kind === "ai") {
     if (!options.completeAi) throw new Error("The AI step is not available in this run.");
-    const text = await options.completeAi({
+    const schema = config.schema && typeof config.schema === "object" && !Array.isArray(config.schema) ? (config.schema as Record<string, unknown>) : null;
+    const answer = await options.completeAi({
+      provider: config.provider === "openai" ? "openai" : "anthropic",
       apiKey: step.secret?.apiKey ?? "",
-      model: String(config.model ?? process.env.AI_MODEL ?? "claude-haiku-4-5"),
+      model: String(renderTemplate(config.model ?? "", context) ?? ""),
       prompt: String(renderTemplate(config.prompt ?? "", context) ?? ""),
+      system: config.system ? String(renderTemplate(config.system, context) ?? "") : undefined,
+      schema,
+      baseUrl: config.baseUrl ? String(config.baseUrl) : undefined,
+      allowPrivateNetwork: config.allowPrivateNetwork === true,
     });
-    return { text };
+    // With a schema, later steps read the fields directly: {{steps.classify.json.category}}.
+    return schema ? { ...(answer.json && typeof answer.json === "object" ? answer.json : { value: answer.json }), _text: answer.text, _model: answer.model } : { text: answer.text, model: answer.model };
   }
   return transformStep(kind, config, context);
 }
@@ -628,6 +734,7 @@ async function applyAuth(
       client_secret: auth.clientSecret,
     });
     if (auth.scope) body.set("scope", auth.scope);
+    if (auth.audience) body.set("audience", auth.audience);
     const response = await options.fetch(auth.tokenUrl, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -699,4 +806,23 @@ function parseJson(body: string): unknown {
   } catch {
     return null;
   }
+}
+
+function incomingSources(edges: RunEdge[], key: string): string[] {
+  return [...new Set(edges.filter((edge) => edge.to === key).map((edge) => edge.from))];
+}
+
+function waitsForAll(step: RunStep | undefined): boolean {
+  return (step?.kind ?? "action") === "join" && (step?.config as { mode?: string } | undefined)?.mode !== "any";
+}
+
+export function loopSettings(config: Record<string, unknown> | undefined): { batchSize: number; concurrency: number } {
+  const whole = (value: unknown, max: number) => Math.min(max, Math.max(1, Math.floor(Number(value) || 1)));
+  return { batchSize: whole(config?.batchSize, 1000), concurrency: whole(config?.concurrency, 10) };
+}
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let index = 0; index < items.length; index += size) out.push(items.slice(index, index + size));
+  return out;
 }

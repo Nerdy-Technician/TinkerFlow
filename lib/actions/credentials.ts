@@ -20,6 +20,7 @@ const secretKey: Record<string, string> = {
   sql: "connectionString",
   ai: "apiKey",
   imap: "password",
+  oauth2_client_credentials: "clientSecret",
 };
 
 export async function addCredential(formData: FormData) {
@@ -43,6 +44,11 @@ export async function addCredential(formData: FormData) {
     port: String(formData.get("port") ?? "") || undefined,
     from: String(formData.get("from") ?? "") || undefined,
     allowPrivateNetwork: formData.get("allowPrivateNetwork") === "on",
+    // OAuth client credentials per customer, for example Microsoft Graph with the customer's own tenant id.
+    tokenUrl: String(formData.get("tokenUrl") ?? "").trim() || undefined,
+    clientId: String(formData.get("clientId") ?? "").trim() || undefined,
+    scope: String(formData.get("scope") ?? "").trim() || undefined,
+    audience: String(formData.get("audience") ?? "").trim() || undefined,
   };
   await getDb().insert(credentials).values({
     integrationId,

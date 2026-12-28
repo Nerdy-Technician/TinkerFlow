@@ -100,6 +100,9 @@ export async function installStoreApp(formData: FormData) {
     if (app?.auth.header) authConfig.header = app.auth.header;
     if (app?.auth.username) authConfig.username = app.auth.username;
     if (app?.auth.tokenPath) authConfig.tokenUrl = `${form.host}${app.auth.tokenPath}`;
+    if (app?.auth.tokenUrl) authConfig.tokenUrl = app.auth.tokenUrl.replace("{host}", form.host);
+    if (app?.auth.scope) authConfig.scope = app.auth.scope;
+    if (app?.auth.audience) authConfig.audience = app.auth.audience;
     let secretCiphertext: string | null = null;
     if (form.saveHeader && form.header?.value) {
       authType = "apiKey";

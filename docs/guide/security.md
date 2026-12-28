@@ -2,6 +2,7 @@
 
 ## Sign-in
 
+- **First run**: the admin account is created in the first-run wizard, never by the sign-in form or by SSO. Set `SETUP_TOKEN` so only someone who knows it can create it; attempts are rate-limited like sign-ins, and the wizard is gone once an admin exists.
 - **Local accounts** with argon2id password hashes and optional **two-factor** (authenticator app, 10 single-use recovery codes). Admins can require two-factor and reset it for a user.
 - **LDAP / Active Directory**: TinkerFlow binds with a service account, finds exactly one user with the filter, then binds as that user to check the password.
 - **OpenID Connect** single sign-on: Authentik, Keycloak, Entra ID, Google, Okta and others.

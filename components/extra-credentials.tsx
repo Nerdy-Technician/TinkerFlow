@@ -55,7 +55,18 @@ export function ExtraCredentials({
             <option value="sql">Postgres connection string</option>
             <option value="ai">AI API key</option>
             <option value="imap">IMAP password</option>
+            <option value="oauth2_client_credentials">OAuth client</option>
           </select>
+          <details className="rounded-md border border-line">
+            <summary className="cursor-pointer px-2.5 py-1.5 text-xs font-medium">OAuth client settings</summary>
+            <div className="grid gap-2 border-t border-line p-2.5">
+              <input name="tokenUrl" placeholder="Token URL, such as https://login.microsoftonline.com/<customer tenant id>/oauth2/v2.0/token" aria-label="Token URL" className="field font-mono" />
+              <input name="clientId" placeholder="Client id" aria-label="Client id" className="field font-mono" />
+              <input name="scope" placeholder="Scope, such as https://graph.microsoft.com/.default" aria-label="Scope" className="field font-mono" />
+              <input name="audience" placeholder="Audience, if the provider asks for one" aria-label="Audience" className="field font-mono" />
+              <p className="hint">For OAuth client credentials, put the client secret in the secret box below.</p>
+            </div>
+          </details>
           <input name="host" placeholder="Host, for SMTP or SSH" aria-label="Host" className="field font-mono" />
           <input name="username" placeholder="Username or from address" aria-label="Username" className="field" />
           <label className="flex items-center gap-2 text-[13px]">

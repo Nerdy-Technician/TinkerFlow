@@ -55,7 +55,7 @@ export default async function FormPage({ params, searchParams }: { params: Promi
   );
   const choices = await Promise.all(
     shown.map((field) => {
-      if (field.type === "select" || field.type === "radio" || field.type === "multiselect") return choicesForField(field);
+      if (field.type === "select" || field.type === "radio" || field.type === "multiselect") return choicesForField(field, { tenantId: workflow.tenantId });
       if (field.type === "user") return Promise.resolve(directory.users);
       if (field.type === "tenant") return Promise.resolve(directory.tenants);
       return Promise.resolve(staticChoices(field.options ?? ""));

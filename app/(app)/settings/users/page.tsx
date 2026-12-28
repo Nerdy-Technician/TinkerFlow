@@ -1,7 +1,7 @@
 import { asc } from "drizzle-orm";
 import { Avatar } from "@/components/avatar";
 import { ConfirmButton } from "@/components/confirm-button";
-import { Notices, Pill, Section, timeAgo } from "@/components/ui";
+import { Notices, Pill, Section, TimeAgo } from "@/components/ui";
 import { createUser, deleteUser, resetUserPassword, setUserDisabled, setUserRole } from "@/lib/actions/admin";
 import { resetTwoFactor } from "@/lib/actions/two-factor";
 import { profileImage } from "@/lib/auth/avatar";
@@ -122,8 +122,8 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </button>
                 </form>
                 <span>{disabled ? <Pill tone="bad">disabled</Pill> : <Pill tone="ok">active</Pill>}</span>
-                <span className="text-xs text-muted" title={row.lastLoginAt?.toLocaleString()}>
-                  {row.lastLoginAt ? timeAgo(row.lastLoginAt) : "never"}
+                <span className="text-xs text-muted">
+                  {row.lastLoginAt ? <TimeAgo date={row.lastLoginAt} /> : "never"}
                 </span>
                 <details className="group relative justify-self-end">
                   <summary className="btn btn-sm cursor-pointer list-none">Manage</summary>

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://nerdy-technician.github.io/TinkerFlow/
+    about: Install, configuration, workflows, OpenAPI import and security.
+  - name: Report a security problem
+    url: https://github.com/Nerdy-Technician/TinkerFlow/security/advisories/new
+    about: Please report vulnerabilities privately, not as a public issue.
+  - name: Roadmap
+    url: https://github.com/users/Nerdy-Technician/projects/7
+    about: What's planned. Add a 👍 to the issues you care about.

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, desc } from "drizzle-orm";
-import { Pill, Section, timeAgo } from "@/components/ui";
+import { Pill, Section, TimeAgo } from "@/components/ui";
 import { auditCategories as categories, auditFilters } from "@/lib/audit-export";
 import { requireAdminPage } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
@@ -86,8 +86,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             .join("  ");
           return (
             <li key={row.id} className="grid grid-cols-[7rem_minmax(0,12rem)_minmax(0,11rem)_minmax(0,1fr)] items-center gap-3 border-b border-line px-4 py-1.5 text-xs last:border-b-0">
-              <span className="text-muted" title={row.createdAt.toLocaleString()}>
-                {timeAgo(row.createdAt)}
+              <span className="text-muted">
+                <TimeAgo date={row.createdAt} />
               </span>
               <span className="truncate">{row.actor}</span>
               <span>

@@ -10,6 +10,8 @@ export type AuthConfig = {
   authorizeUrl?: string;
   clientId?: string;
   scope?: string;
+  // Some providers, such as Pax8, want an audience on the client-credentials token request.
+  audience?: string;
 };
 
 export function credentialsKey(): string {
@@ -45,6 +47,7 @@ export function toRunAuth(authType: string, authConfig: AuthConfig, secret: Reco
       clientId: authConfig.clientId || "",
       clientSecret: secret.clientSecret || "",
       scope: authConfig.scope || undefined,
+      audience: authConfig.audience || undefined,
     };
   }
   if (authType === "oauth2_authorization_code") {

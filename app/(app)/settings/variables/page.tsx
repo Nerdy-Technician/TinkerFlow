@@ -1,6 +1,6 @@
 import { asc } from "drizzle-orm";
 import { ConfirmButton } from "@/components/confirm-button";
-import { Notices, Pill, Section, timeAgo } from "@/components/ui";
+import { Notices, Pill, Section, TimeAgo } from "@/components/ui";
 import { deleteVariable, saveVariable } from "@/lib/actions/admin";
 import { hasRole } from "@/lib/auth/roles";
 import { currentUser } from "@/lib/auth/session";
@@ -55,7 +55,7 @@ export default async function VariablesPage({ searchParams }: { searchParams: Pr
                 </span>
                 <span className="flex flex-col items-start gap-0.5">
                   {row.secret ? <Pill tone="warn">secret</Pill> : <Pill>plain</Pill>}
-                  <span className="text-[11px] text-muted">{timeAgo(row.updatedAt)}</span>
+                  <span className="text-[11px] text-muted"><TimeAgo date={row.updatedAt} /></span>
                 </span>
                 {canEdit ? (
                   <details className="relative">

@@ -19,6 +19,7 @@ export function CredentialForm({
   tokenUrl,
   clientId,
   scope,
+  audience = "",
   authorizeUrl = "",
   redirectUri = "",
   connected = false,
@@ -32,6 +33,7 @@ export function CredentialForm({
   tokenUrl: string;
   clientId: string;
   scope: string;
+  audience?: string;
   authorizeUrl?: string;
   redirectUri?: string;
   connected?: boolean;
@@ -81,6 +83,7 @@ export function CredentialForm({
           <Field name="tokenUrl" label="Token URL" defaultValue={tokenUrl} />
           <Field name="clientId" label="Client id" defaultValue={clientId} />
           <Field name="scope" label="Scope" defaultValue={scope} />
+          <Field name="audience" label="Audience (if the provider asks for one)" defaultValue={audience} />
           <Field name="clientSecret" label={hasSecret ? "New client secret" : "Client secret"} type="password" placeholder={hasSecret ? "Leave blank to keep the saved secret" : ""} />
         </>
       ) : null}
