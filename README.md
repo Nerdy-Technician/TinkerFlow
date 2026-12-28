@@ -19,6 +19,10 @@
 </p>
 
 <p align="center">
+  <a href="https://discord.gg/FhwKMgupxB"><img src="https://raw.githubusercontent.com/Nerdy-Technician/NerdyStore/main/.github/discord-button.svg" alt="Join the Discord" height="56"></a>
+</p>
+
+<p align="center">
   <a href="https://nerdy-technician.github.io/TinkerFlow/"><strong>Documentation</strong></a> ·
   <a href="https://nerdy-technician.github.io/TinkerFlow/guide/getting-started">Install</a> ·
   <a href="docs/roadmap.md">Roadmap</a> ·
