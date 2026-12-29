@@ -21,7 +21,7 @@
     "@apidevtools/swagger-parser": "^13.1.0",
     "@xyflow/react": "^13.1.0",
     "argon2": "^0.45.2",
-    "croner": "^11.1.0",
+    "croner": "^11.2.1",
     "drizzle-orm": "^0.45.4",
     "ldapts": "^9.3.11",
     "next": "16.5.1",
